@@ -42,7 +42,10 @@ public class PlanDayApp extends Application {
     private TextField timeField;
     private TextField durationField;
     private Category selectedCategory = Category.STUDY;
+    private Category filterCategory;
     private final List<Button> categoryButtons = new ArrayList<>();
+    private final List<Button> filterButtons = new ArrayList<>();
+    private Button allFilterButton;
     private TextArea noteArea;
     private Label statusLabel;
     private Label dayLabel;
@@ -211,7 +214,8 @@ public class PlanDayApp extends Application {
         });
         VBox.setVgrow(itemsList, Priority.ALWAYS);
         listHeader.getChildren().addAll(listTitle, space, countLabel);
-        listPanel.getChildren().addAll(listHeader, itemsList);
+        VBox listControls = new VBox(8, listHeader, createFilterPicker());
+        listPanel.getChildren().addAll(listControls, itemsList);
 
         VBox formPanel = createForm();
         workspace.getChildren().addAll(listPanel, formPanel);
@@ -292,6 +296,35 @@ public class PlanDayApp extends Application {
         return picker;
     }
 
+    private HBox createFilterPicker() {
+        HBox picker = new HBox(5);
+        picker.getStyleClass().add("filter-picker");
+        filterButtons.clear();
+
+        allFilterButton = new Button(text("Всі", "All"));
+        allFilterButton.getStyleClass().add("filter-choice");
+        allFilterButton.setOnAction(event -> {
+            filterCategory = null;
+            updateFilterButtons();
+            refreshItems();
+        });
+        picker.getChildren().add(allFilterButton);
+
+        for (Category category : Category.values()) {
+            Button button = new Button(categoryShortName(category));
+            button.getStyleClass().add("filter-choice");
+            button.setOnAction(event -> {
+                filterCategory = category;
+                updateFilterButtons();
+                refreshItems();
+            });
+            filterButtons.add(button);
+            picker.getChildren().add(button);
+        }
+        updateFilterButtons();
+        return picker;
+    }
+
     private HBox createStatusBar() {
         HBox bar = new HBox();
         bar.setPadding(new Insets(11, 28, 11, 28));
@@ -306,6 +339,11 @@ public class PlanDayApp extends Application {
         updateDateLabel();
         try {
             List<ScheduleItem> items = manager.getItemsForDate(selectedDate);
+            if (filterCategory != null) {
+                items = items.stream()
+                        .filter(item -> item.getCategory() == filterCategory)
+                        .toList();
+            }
             itemsList.setItems(FXCollections.observableArrayList(items));
             countLabel.setText(items.size() + " " + text("записів", "items"));
             int minutes = items.stream().mapToInt(ScheduleItem::getDurationMinutes).sum();
@@ -468,6 +506,22 @@ public class PlanDayApp extends Application {
             button.getStyleClass().remove("selected-category");
             if (Category.values()[index] == selectedCategory) {
                 button.getStyleClass().add("selected-category");
+            }
+        }
+    }
+
+    private void updateFilterButtons() {
+        if (allFilterButton != null) {
+            allFilterButton.getStyleClass().remove("selected-filter");
+            if (filterCategory == null) {
+                allFilterButton.getStyleClass().add("selected-filter");
+            }
+        }
+        for (int index = 0; index < filterButtons.size(); index++) {
+            Button button = filterButtons.get(index);
+            button.getStyleClass().remove("selected-filter");
+            if (Category.values()[index] == filterCategory) {
+                button.getStyleClass().add("selected-filter");
             }
         }
     }

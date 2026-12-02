@@ -173,3 +173,11 @@
 .app-root.dark .note-area { -fx-border-color: #2b2b2b; }
 .app-root.dark .note-area:focused { -fx-border-color: #4f8cff; }
 .empty-icon { -fx-min-width: 48; -fx-min-height: 48; -fx-pref-width: 48; -fx-pref-height: 48; -fx-max-width: 48; -fx-max-height: 48; }
+
+.filter-picker { -fx-padding: 0 0 2 0; }
+.filter-choice { -fx-background-color: #f1f3f6; -fx-text-fill: #596273; -fx-font-size: 11px; -fx-font-weight: 700; -fx-padding: 6 9; -fx-background-radius: 7; -fx-cursor: hand; }
+.filter-choice:hover { -fx-background-color: #e3e8f3; }
+.selected-filter { -fx-background-color: #1d4ed8; -fx-text-fill: #ffffff; }
+.app-root.dark .filter-choice { -fx-background-color: #1b1b1b; -fx-text-fill: #b4b4bb; }
+.app-root.dark .filter-choice:hover { -fx-background-color: #282828; }
+.app-root.dark .selected-filter { -fx-background-color: #1d4ed8; -fx-text-fill: #ffffff; }
