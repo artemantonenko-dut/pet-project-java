@@ -35,6 +35,7 @@ public class PlanDayApp extends Application {
     private final DateTimeFormatter dateFormat = DateTimeFormatter.ofPattern("dd.MM.yyyy");
     private Connection connection;
     private ScheduleManager manager;
+    private BotRunner botRunner;
     private CustomCategoryDao customCategoryDao;
     private Scene scene;
     private BorderPane root;
@@ -45,17 +46,22 @@ public class PlanDayApp extends Application {
     private Category selectedCategory = Category.STUDY;
     private String selectedCustomCategory;
     private Category filterCategory;
+    private String filterCustomCategory;
     private final List<Button> categoryButtons = new ArrayList<>();
     private final List<CategoryChoice> visibleCategoryChoices = new ArrayList<>();
     private final List<String> customCategories = new ArrayList<>();
     private final List<Button> filterButtons = new ArrayList<>();
-    private Button allFilterButton;
+    private final List<FilterChoice> visibleFilterChoices = new ArrayList<>();
     private HBox categoryButtonsBox;
     private Button previousCategoryButton;
     private Button nextCategoryButton;
+    private HBox filterButtonsBox;
+    private Button previousFilterButton;
+    private Button nextFilterButton;
     private TextField customCategoryField;
     private HBox customCategoryRow;
     private int categoryOffset;
+    private int filterOffset;
     private TextArea noteArea;
     private Label statusLabel;
     private Label dayLabel;
@@ -77,6 +83,8 @@ public class PlanDayApp extends Application {
             customCategoryDao.prepareTable();
             loadCustomCategories();
             manager = new ScheduleManager(new ScheduleItemDao(connection));
+            botRunner = new BotRunner();
+            botRunner.start(manager);
             buildInterface();
             scene = new Scene(root, 1180, 720);
             scene.getStylesheets().add(getClass().getResource("/styles/app.css").toExternalForm());
@@ -93,6 +101,9 @@ public class PlanDayApp extends Application {
 
     @Override
     public void stop() throws SQLException {
+        if (botRunner != null) {
+            botRunner.close();
+        }
         if (connection != null) {
             connection.close();
         }
@@ -319,31 +330,66 @@ public class PlanDayApp extends Application {
 
     private HBox createFilterPicker() {
         HBox picker = new HBox(5);
+        picker.setAlignment(Pos.CENTER_LEFT);
         picker.getStyleClass().add("filter-picker");
+        previousFilterButton = iconButton("chevron-left", () -> moveFilterPage(-1));
+        previousFilterButton.getStyleClass().add("filter-nav");
+        filterButtonsBox = new HBox(5);
+        HBox.setHgrow(filterButtonsBox, Priority.ALWAYS);
+        nextFilterButton = iconButton("chevron-right", () -> moveFilterPage(1));
+        nextFilterButton.getStyleClass().add("filter-nav");
+        picker.getChildren().addAll(previousFilterButton, filterButtonsBox, nextFilterButton);
+        renderFilterButtons();
+        return picker;
+    }
+
+    private void renderFilterButtons() {
+        if (filterButtonsBox == null) {
+            return;
+        }
+        filterButtonsBox.getChildren().clear();
         filterButtons.clear();
+        visibleFilterChoices.clear();
 
-        allFilterButton = new Button(text("Всі", "All"));
-        allFilterButton.getStyleClass().add("filter-choice");
-        allFilterButton.setOnAction(event -> {
-            filterCategory = null;
-            updateFilterButtons();
-            refreshItems();
-        });
-        picker.getChildren().add(allFilterButton);
+        List<FilterChoice> choices = new ArrayList<>();
+        choices.add(new FilterChoice(null, null, text("Всі", "All")));
+        choices.add(new FilterChoice(Category.STUDY, null, categoryShortName(Category.STUDY)));
+        choices.add(new FilterChoice(Category.WORK, null, categoryShortName(Category.WORK)));
+        choices.add(new FilterChoice(Category.SPORT, null, categoryShortName(Category.SPORT)));
+        choices.add(new FilterChoice(Category.REST, null, categoryShortName(Category.REST)));
+        choices.add(new FilterChoice(Category.OTHER, null, categoryShortName(Category.OTHER)));
+        for (String customCategory : customCategories) {
+            choices.add(new FilterChoice(Category.CUSTOM, customCategory, shortCustomName(customCategory)));
+        }
 
-        for (Category category : Category.values()) {
-            Button button = new Button(categoryShortName(category));
+        int lastOffset = Math.max(0, choices.size() - 6);
+        filterOffset = Math.min(filterOffset, lastOffset);
+        int end = Math.min(filterOffset + 6, choices.size());
+        for (int index = filterOffset; index < end; index++) {
+            FilterChoice choice = choices.get(index);
+            Button button = new Button(choice.label());
             button.getStyleClass().add("filter-choice");
             button.setOnAction(event -> {
-                filterCategory = category;
+                filterCategory = choice.category();
+                filterCustomCategory = choice.customName();
                 updateFilterButtons();
                 refreshItems();
             });
             filterButtons.add(button);
-            picker.getChildren().add(button);
+            visibleFilterChoices.add(choice);
+            filterButtonsBox.getChildren().add(button);
         }
+        previousFilterButton.setDisable(filterOffset == 0);
+        nextFilterButton.setDisable(filterOffset >= lastOffset);
         updateFilterButtons();
-        return picker;
+    }
+
+    private void moveFilterPage(int direction) {
+        filterOffset += direction * 6;
+        if (filterOffset < 0) {
+            filterOffset = 0;
+        }
+        renderFilterButtons();
     }
 
     private HBox createStatusBar() {
@@ -362,7 +408,9 @@ public class PlanDayApp extends Application {
             List<ScheduleItem> items = manager.getItemsForDate(selectedDate);
             if (filterCategory != null) {
                 items = items.stream()
-                        .filter(item -> item.getCategory() == filterCategory)
+                        .filter(item -> item.getCategory() == filterCategory
+                                && (filterCustomCategory == null
+                                || filterCustomCategory.equals(item.getCustomCategory())))
                         .toList();
             }
             itemsList.setItems(FXCollections.observableArrayList(items));
@@ -623,10 +671,12 @@ public class PlanDayApp extends Application {
             selectedCategory = Category.CUSTOM;
             selectedCustomCategory = name;
             categoryOffset = Math.max(0, 5 + customCategories.size() - 4);
+            filterOffset = Math.max(0, 6 + customCategories.size() - 6);
             customCategoryField.clear();
             customCategoryRow.setVisible(false);
             customCategoryRow.setManaged(false);
             renderCategoryButtons();
+            renderFilterButtons();
             setStatus(text("Категорію додано", "Category added"), false);
         } catch (SQLException exception) {
             setStatus(text("Не вдалося зберегти категорію", "Could not save category"), true);
@@ -661,17 +711,38 @@ public class PlanDayApp extends Application {
         }
     }
 
-    private void updateFilterButtons() {
-        if (allFilterButton != null) {
-            allFilterButton.getStyleClass().remove("selected-filter");
-            if (filterCategory == null) {
-                allFilterButton.getStyleClass().add("selected-filter");
-            }
+    private static class FilterChoice {
+        private final Category category;
+        private final String customName;
+        private final String label;
+
+        private FilterChoice(Category category, String customName, String label) {
+            this.category = category;
+            this.customName = customName;
+            this.label = label;
         }
+
+        private Category category() {
+            return category;
+        }
+
+        private String customName() {
+            return customName;
+        }
+
+        private String label() {
+            return label;
+        }
+    }
+
+    private void updateFilterButtons() {
         for (int index = 0; index < filterButtons.size(); index++) {
             Button button = filterButtons.get(index);
+            FilterChoice choice = visibleFilterChoices.get(index);
             button.getStyleClass().remove("selected-filter");
-            if (Category.values()[index] == filterCategory) {
+            if (choice.category() == filterCategory
+                    && (choice.customName() == null ? filterCustomCategory == null
+                    : choice.customName().equals(filterCustomCategory))) {
                 button.getStyleClass().add("selected-filter");
             }
         }

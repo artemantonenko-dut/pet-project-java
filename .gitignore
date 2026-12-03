@@ -2,3 +2,4 @@ target/
 .maven-repository/
 .idea/
 *.iml
+.env
