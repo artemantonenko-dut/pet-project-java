@@ -35,6 +35,7 @@ public class PlanDayApp extends Application {
     private final DateTimeFormatter dateFormat = DateTimeFormatter.ofPattern("dd.MM.yyyy");
     private Connection connection;
     private ScheduleManager manager;
+    private CustomCategoryDao customCategoryDao;
     private Scene scene;
     private BorderPane root;
     private ListView<ScheduleItem> itemsList;
@@ -42,10 +43,19 @@ public class PlanDayApp extends Application {
     private TextField timeField;
     private TextField durationField;
     private Category selectedCategory = Category.STUDY;
+    private String selectedCustomCategory;
     private Category filterCategory;
     private final List<Button> categoryButtons = new ArrayList<>();
+    private final List<CategoryChoice> visibleCategoryChoices = new ArrayList<>();
+    private final List<String> customCategories = new ArrayList<>();
     private final List<Button> filterButtons = new ArrayList<>();
     private Button allFilterButton;
+    private HBox categoryButtonsBox;
+    private Button previousCategoryButton;
+    private Button nextCategoryButton;
+    private TextField customCategoryField;
+    private HBox customCategoryRow;
+    private int categoryOffset;
     private TextArea noteArea;
     private Label statusLabel;
     private Label dayLabel;
@@ -63,6 +73,9 @@ public class PlanDayApp extends Application {
     public void start(Stage stage) {
         try {
             connection = DatabaseConnection.getConnection();
+            customCategoryDao = new CustomCategoryDao(connection);
+            customCategoryDao.prepareTable();
+            loadCustomCategories();
             manager = new ScheduleManager(new ScheduleItemDao(connection));
             buildInterface();
             scene = new Scene(root, 1180, 720);
@@ -257,6 +270,16 @@ public class PlanDayApp extends Application {
         noteArea.setPrefRowCount(3);
         noteArea.getStyleClass().add("note-area");
 
+        customCategoryField = field(text("Наприклад, Університет", "For example, University"));
+        Button addCustomButton = new Button(text("Додати", "Add"));
+        addCustomButton.getStyleClass().add("small-primary-button");
+        addCustomButton.setOnAction(event -> addCustomCategory());
+        customCategoryRow = new HBox(7, customCategoryField, addCustomButton);
+        customCategoryRow.getStyleClass().add("custom-category-row");
+        HBox.setHgrow(customCategoryField, Priority.ALWAYS);
+        customCategoryRow.setVisible(false);
+        customCategoryRow.setManaged(false);
+
         HBox buttons = new HBox(10);
         buttons.setAlignment(Pos.CENTER_LEFT);
         saveButton = textButton(text("Додати справу", "Add item"), "plus", this::saveItem);
@@ -272,27 +295,25 @@ public class PlanDayApp extends Application {
                 fieldLabel(text("Час початку", "Start time")), timeField,
                 fieldLabel(text("Тривалість", "Duration")), durationField,
                 fieldLabel(text("Категорія", "Category")), createCategoryPicker(),
+                customCategoryRow,
                 fieldLabel(text("Примітка", "Note")), noteArea, buttons);
         return form;
     }
 
     private HBox createCategoryPicker() {
         HBox picker = new HBox(5);
+        picker.setAlignment(Pos.CENTER_LEFT);
         picker.getStyleClass().add("category-picker");
-        categoryButtons.clear();
-        for (Category category : Category.values()) {
-            Button button = new Button(categoryShortName(category));
-            button.getStyleClass().add("category-choice");
-            button.setMaxWidth(Double.MAX_VALUE);
-            HBox.setHgrow(button, Priority.ALWAYS);
-            button.setOnAction(event -> {
-                selectedCategory = category;
-                updateCategoryButtons();
-            });
-            categoryButtons.add(button);
-            picker.getChildren().add(button);
-        }
-        updateCategoryButtons();
+        previousCategoryButton = iconButton("chevron-left", () -> moveCategoryPage(-1));
+        previousCategoryButton.getStyleClass().add("category-nav");
+        categoryButtonsBox = new HBox(5);
+        HBox.setHgrow(categoryButtonsBox, Priority.ALWAYS);
+        nextCategoryButton = iconButton("chevron-right", () -> moveCategoryPage(1));
+        nextCategoryButton.getStyleClass().add("category-nav");
+        Button addButton = iconButton("plus", this::showCustomCategoryRow);
+        addButton.getStyleClass().add("category-add");
+        picker.getChildren().addAll(previousCategoryButton, categoryButtonsBox, nextCategoryButton, addButton);
+        renderCategoryButtons();
         return picker;
     }
 
@@ -359,11 +380,12 @@ public class PlanDayApp extends Application {
             LocalTime time = LocalTime.parse(timeField.getText().trim());
             int duration = Integer.parseInt(durationField.getText().trim());
             if (selectedItem == null) {
-                manager.addItem(titleField.getText(), selectedDate, time, duration, selectedCategory, noteArea.getText());
+                manager.addItem(titleField.getText(), selectedDate, time, duration, selectedCategory,
+                        selectedCustomCategory, noteArea.getText());
                 setStatus(text("Справу додано", "Item added"), false);
             } else {
                 manager.updateItem(selectedItem.getId(), titleField.getText(), selectedDate, time, duration,
-                        selectedCategory, noteArea.getText());
+                        selectedCategory, selectedCustomCategory, noteArea.getText());
                 setStatus(text("Справу змінено", "Item updated"), false);
             }
             clearForm();
@@ -399,7 +421,8 @@ public class PlanDayApp extends Application {
         timeField.setText(item.getStartTime().toString());
         durationField.setText(String.valueOf(item.getDurationMinutes()));
         selectedCategory = item.getCategory();
-        updateCategoryButtons();
+        selectedCustomCategory = item.getCustomCategory();
+        renderCategoryButtons();
         noteArea.setText(item.getNote() == null ? "" : item.getNote());
         formTitle.setText(text("Редагування справи", "Edit item"));
         saveButton.setText(text("Зберегти зміни", "Save changes"));
@@ -415,7 +438,8 @@ public class PlanDayApp extends Application {
         timeField.clear();
         durationField.setText("60");
         selectedCategory = Category.STUDY;
-        updateCategoryButtons();
+        selectedCustomCategory = null;
+        renderCategoryButtons();
         noteArea.clear();
         formTitle.setText(text("Нова справа", "New item"));
         saveButton.setText(text("Додати справу", "Add item"));
@@ -480,13 +504,17 @@ public class PlanDayApp extends Application {
         };
     }
 
-    private String categoryName(Category category) {
+    private String categoryName(Category category, String customCategory) {
+        if (category == Category.CUSTOM && customCategory != null) {
+            return customCategory;
+        }
         return switch (category) {
             case STUDY -> text("Навчання", "Study");
             case WORK -> text("Робота", "Work");
             case SPORT -> text("Спорт", "Sport");
             case REST -> text("Відпочинок", "Rest");
             case OTHER -> text("Інше", "Other");
+            case CUSTOM -> text("Власна", "Custom");
         };
     }
 
@@ -497,16 +525,139 @@ public class PlanDayApp extends Application {
             case SPORT -> text("Спорт", "Sport");
             case REST -> text("Відп.", "Rest");
             case OTHER -> text("Інше", "Other");
+            case CUSTOM -> text("Власна", "Custom");
         };
+    }
+
+    private void loadCustomCategories() throws SQLException {
+        customCategories.clear();
+        customCategories.addAll(customCategoryDao.findAll());
+    }
+
+    private void renderCategoryButtons() {
+        if (categoryButtonsBox == null) {
+            return;
+        }
+        categoryButtonsBox.getChildren().clear();
+        categoryButtons.clear();
+        visibleCategoryChoices.clear();
+
+        List<CategoryChoice> allChoices = new ArrayList<>();
+        allChoices.add(new CategoryChoice(Category.STUDY, null, categoryShortName(Category.STUDY)));
+        allChoices.add(new CategoryChoice(Category.WORK, null, categoryShortName(Category.WORK)));
+        allChoices.add(new CategoryChoice(Category.SPORT, null, categoryShortName(Category.SPORT)));
+        allChoices.add(new CategoryChoice(Category.REST, null, categoryShortName(Category.REST)));
+        allChoices.add(new CategoryChoice(Category.OTHER, null, categoryShortName(Category.OTHER)));
+        for (String customCategory : customCategories) {
+            allChoices.add(new CategoryChoice(Category.CUSTOM, customCategory, shortCustomName(customCategory)));
+        }
+
+        int lastOffset = Math.max(0, allChoices.size() - 4);
+        categoryOffset = Math.min(categoryOffset, lastOffset);
+        int end = Math.min(categoryOffset + 4, allChoices.size());
+        for (int index = categoryOffset; index < end; index++) {
+            CategoryChoice choice = allChoices.get(index);
+            Button button = new Button(choice.label());
+            button.getStyleClass().add("category-choice");
+            button.setMaxWidth(Double.MAX_VALUE);
+            HBox.setHgrow(button, Priority.ALWAYS);
+            button.setOnAction(event -> {
+                selectedCategory = choice.category();
+                selectedCustomCategory = choice.customName();
+                updateCategoryButtons();
+            });
+            categoryButtons.add(button);
+            visibleCategoryChoices.add(choice);
+            categoryButtonsBox.getChildren().add(button);
+        }
+        if (previousCategoryButton != null) {
+            previousCategoryButton.setDisable(categoryOffset == 0);
+            nextCategoryButton.setDisable(categoryOffset >= lastOffset);
+        }
+        updateCategoryButtons();
+    }
+
+    private void moveCategoryPage(int direction) {
+        categoryOffset += direction * 4;
+        if (categoryOffset < 0) {
+            categoryOffset = 0;
+        }
+        renderCategoryButtons();
     }
 
     private void updateCategoryButtons() {
         for (int index = 0; index < categoryButtons.size(); index++) {
             Button button = categoryButtons.get(index);
+            CategoryChoice choice = visibleCategoryChoices.get(index);
             button.getStyleClass().remove("selected-category");
-            if (Category.values()[index] == selectedCategory) {
+            if (choice.category() == selectedCategory
+                    && (choice.customName() == null ? selectedCustomCategory == null
+                    : choice.customName().equals(selectedCustomCategory))) {
                 button.getStyleClass().add("selected-category");
             }
+        }
+    }
+
+    private void showCustomCategoryRow() {
+        customCategoryRow.setVisible(true);
+        customCategoryRow.setManaged(true);
+        customCategoryField.requestFocus();
+    }
+
+    private void addCustomCategory() {
+        String name = customCategoryField.getText().trim();
+        if (name.isBlank()) {
+            setStatus(text("Введіть назву категорії", "Enter category name"), true);
+            return;
+        }
+        if (name.length() > 50) {
+            setStatus(text("Назва до 50 символів", "Name must have up to 50 characters"), true);
+            return;
+        }
+        try {
+            if (!customCategoryDao.add(name)) {
+                setStatus(text("Така категорія вже є", "This category already exists"), true);
+                return;
+            }
+            loadCustomCategories();
+            selectedCategory = Category.CUSTOM;
+            selectedCustomCategory = name;
+            categoryOffset = Math.max(0, 5 + customCategories.size() - 4);
+            customCategoryField.clear();
+            customCategoryRow.setVisible(false);
+            customCategoryRow.setManaged(false);
+            renderCategoryButtons();
+            setStatus(text("Категорію додано", "Category added"), false);
+        } catch (SQLException exception) {
+            setStatus(text("Не вдалося зберегти категорію", "Could not save category"), true);
+        }
+    }
+
+    private String shortCustomName(String name) {
+        return name.length() > 10 ? name.substring(0, 9) + "…" : name;
+    }
+
+    private static class CategoryChoice {
+        private final Category category;
+        private final String customName;
+        private final String label;
+
+        private CategoryChoice(Category category, String customName, String label) {
+            this.category = category;
+            this.customName = customName;
+            this.label = label;
+        }
+
+        private Category category() {
+            return category;
+        }
+
+        private String customName() {
+            return customName;
+        }
+
+        private String label() {
+            return label;
         }
     }
 
@@ -606,7 +757,7 @@ public class PlanDayApp extends Application {
             first.setAlignment(Pos.CENTER_LEFT);
             Label time = new Label(item.getStartTime() + " - " + item.getEndTime());
             time.getStyleClass().add("item-time");
-            Label category = new Label(categoryName(item.getCategory()));
+            Label category = new Label(categoryName(item.getCategory(), item.getCustomCategory()));
             category.getStyleClass().add("category-tag");
             Region space = new Region();
             HBox.setHgrow(space, Priority.ALWAYS);

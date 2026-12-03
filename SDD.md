@@ -43,12 +43,12 @@
 
 ## 4. Архітектура програми
 
-Програма буде консольною. Це означає, що користувач працює з нею через текстове меню. Такий варіант простіше реалізувати для навчального пет-проєкту на Java.
+Основний інтерфейс програми буде графічним на JavaFX. Користувач бачить список справ і форму для додавання або редагування. Консольне меню також залишається як додатковий варіант запуску.
 
 ```mermaid
 flowchart TD
-    User["Користувач"] --> Menu["ConsoleMenu"]
-    Menu --> Manager["ScheduleManager"]
+    User["Користувач"] --> App["PlanDayApp"]
+    App --> Manager["ScheduleManager"]
     Manager --> Item["ScheduleItem"]
     Manager --> Checker["TimeConflictChecker"]
     Manager --> Storage["DatabaseStorage"]
@@ -59,6 +59,7 @@ flowchart TD
 **Основні класи:**
 
 - **`Main`** - запускає програму.
+- **`PlanDayApp`** - головне JavaFX-вікно зі списком справ, формою, темами й мовами.
 - **`ConsoleMenu`** - показує меню, читає введення користувача та виводить повідомлення.
 - **`ScheduleManager`** - додає, шукає, змінює і видаляє записи; також перевіряє перетин часу.
 - **`ScheduleItem`** - описує один запис у розкладі.
@@ -67,9 +68,10 @@ flowchart TD
 - **`ConflictChecker`** і **`TimeConflictChecker`** - перевіряють, чи перетинаються записи за часом.
 - **`ScheduleStorage`** і **`DatabaseStorage`** - відділяють `ScheduleManager` від класу роботи з базою.
 - **`ScheduleItemDao`** - виконує SQL-запити: додає, читає, змінює та видаляє записи в базі даних.
+- **`CustomCategoryDao`** - зберігає власні категорії, які додає користувач.
 - **`DatabaseConnection`** - створює з'єднання з PostgreSQL через JDBC.
 
-Усі ці класи будуть в одному Java-проєкті. Для роботи з PostgreSQL буде використано JDBC-драйвер. Maven буде відповідати за залежності, збірку та запуск програми. У файлі `pom.xml` будуть вказані Java 21, JDBC-драйвер PostgreSQL і плагін для запуску. Вебсервер для першої версії не потрібен.
+Усі ці класи будуть в одному Java-проєкті. Для роботи з PostgreSQL буде використано JDBC-драйвер, а для графічного інтерфейсу - JavaFX. Maven буде відповідати за залежності, збірку та запуск програми. Вебсервер для першої версії не потрібен.
 
 ## 5. Модель даних
 
@@ -84,7 +86,12 @@ erDiagram
         time start_time
         int duration_minutes
         string category
+        string custom_category
         string note
+    }
+    CUSTOM_CATEGORY {
+        long id PK
+        string name
     }
 ```
 
@@ -96,6 +103,7 @@ erDiagram
 | `startTime` | `LocalTime` | Час початку. |
 | `durationMinutes` | `int` | Тривалість у хвилинах. |
 | `category` | `Category` | Категорія справи. |
+| `customCategory` | `String` | Назва власної категорії, якщо вибрано користувацьку. |
 | `note` | `String` | Необов'язковий короткий коментар. |
 
 Приклад SQL-таблиці:
@@ -108,18 +116,24 @@ CREATE TABLE schedule_items (
     start_time TIME NOT NULL,
     duration_minutes INTEGER NOT NULL,
     category VARCHAR(20) NOT NULL,
+    custom_category VARCHAR(50),
     note VARCHAR(250)
+);
+
+CREATE TABLE custom_categories (
+    id BIGSERIAL PRIMARY KEY,
+    name VARCHAR(50) UNIQUE NOT NULL
 );
 ```
 
-Поля в таблиці мають майже такі самі назви, як і поля в класі `ScheduleItem`, щоб було простіше з ними працювати.
+Поля в таблиці мають майже такі самі назви, як і поля в класі `ScheduleItem`, щоб було простіше з ними працювати. Стандартні категорії залишаються в коді, а власні назви зберігаються в `custom_categories`.
 
 ## 6. Головні сценарії
 
 ### 6.1. Додавання запису
 
-1. Користувач у меню обирає пункт «Додати запис».
-2. Програма просить ввести назву, дату, час, тривалість, категорію і за бажанням примітку.
+1. Користувач заповнює форму «Нова справа» у JavaFX-вікні.
+2. Програма отримує назву, дату, час, тривалість, категорію і за бажанням примітку.
 3. `ScheduleManager` перевіряє, чи правильно введені дані.
 4. Програма шукає записи на цю дату й перевіряє, чи немає перетину часу.
 5. Якщо перетину немає, запис додається у базу даних.
@@ -128,34 +142,34 @@ CREATE TABLE schedule_items (
 ```mermaid
 sequenceDiagram
     actor User as Користувач
-    participant Menu as ConsoleMenu
+    participant App as PlanDayApp
     participant Manager as ScheduleManager
     participant Dao as ScheduleItemDao
     participant DB as PostgreSQL
 
-    User->>Menu: Обирає "Додати запис"
-    Menu->>Manager: addItem(дані)
+    User->>App: Натискає "Додати справу"
+    App->>Manager: addItem(дані)
     Manager->>Manager: Перевіряє дані і перетин
     alt час вільний
         Manager->>Dao: add(запис)
         Dao->>DB: INSERT INTO schedule_items
         DB-->>Dao: Запис збережено
         Dao-->>Manager: Дані збережено
-        Manager-->>Menu: Запис додано
-        Menu-->>User: Показує успішне повідомлення
+        Manager-->>App: Запис додано
+        App-->>User: Показує успішне повідомлення
     else час зайнятий
-        Manager-->>Menu: Повідомлення про перетин
-        Menu-->>User: Показує помилку
+        Manager-->>App: Повідомлення про перетин
+        App-->>User: Показує помилку
     end
 ```
 
 ### 6.2. Перегляд розкладу на день
 
-1. Користувач обирає пункт «Показати розклад на день».
-2. Вводить дату.
+1. Користувач обирає потрібну дату стрілками в JavaFX-вікні.
+2. Програма показує записи на цю дату.
 3. Програма знаходить усі записи з такою датою.
 4. Записи сортуються за часом початку.
-5. Програма виводить їх у консоль. Якщо записів немає, показує повідомлення «На цей день справ немає».
+5. Програма показує їх картками у списку. Якщо записів немає, показує повідомлення «На цей день справ немає».
 
 ### 6.3. Видалення запису
 
@@ -195,7 +209,8 @@ sequenceDiagram
 
 ```text
 mvn clean package  - зібрати проєкт
-mvn exec:java      - запустити консольну програму
+mvn javafx:run     - запустити графічну програму
+mvn exec:java -Dexec.args="console" - запустити консольну версію
 ```
 
 Перед запуском треба встановити Java 21, Maven і PostgreSQL, а також створити базу даних `plan_day`.

@@ -181,3 +181,13 @@
 .app-root.dark .filter-choice { -fx-background-color: #1b1b1b; -fx-text-fill: #b4b4bb; }
 .app-root.dark .filter-choice:hover { -fx-background-color: #282828; }
 .app-root.dark .selected-filter { -fx-background-color: #1d4ed8; -fx-text-fill: #ffffff; }
+
+.category-nav, .category-add { -fx-min-width: 30; -fx-min-height: 30; -fx-pref-width: 30; -fx-pref-height: 30; -fx-padding: 6; }
+.category-nav:disabled { -fx-opacity: 0.35; }
+.category-add { -fx-background-color: #e8efff; -fx-border-color: #a9c3fa; }
+.category-add .svg-icon { -fx-fill: #1d4ed8; }
+.custom-category-row { -fx-padding: 2 0 1 0; }
+.small-primary-button { -fx-background-color: #1d4ed8; -fx-text-fill: #ffffff; -fx-font-weight: 700; -fx-background-radius: 8; -fx-padding: 7 10; -fx-cursor: hand; }
+.small-primary-button:hover { -fx-background-color: #1e40af; }
+.app-root.dark .category-add { -fx-background-color: #152b55; -fx-border-color: #27549c; }
+.app-root.dark .category-add .svg-icon { -fx-fill: #8cb9ff; }

@@ -142,13 +142,13 @@ public class ConsoleMenu {
     private Category readCategory() {
         Category[] categories = Category.values();
         System.out.println("Категорія:");
-        for (int index = 0; index <categories.length; index++) {
+        for (int index = 0; index <categories.length - 1; index++) {
             System.out.println((index + 1) + " - " +categories[index].getDisplayName());}
         while (true) {
             try {
                 System.out.print("Ваш вибір: ");
                 int choice = Integer.parseInt(scanner.nextLine().trim());
-                if (choice >= 1 && choice <= categories.length) {
+                if (choice >= 1 && choice < categories.length) {
                     return categories[choice - 1];
                 }
                 System.out.println("Оберіть номер категорії зі списку.");
@@ -166,7 +166,8 @@ public class ConsoleMenu {
         for (ScheduleItem item : items) {
             System.out.printf("%d | %s | %s-%s | %s | %s%n",
                     item.getId(), item.getDate(), item.getStartTime(), item.getEndTime(),
-                    item.getTitle(), item.getCategory().getDisplayName());
+                    item.getTitle(), item.getCategory() == Category.CUSTOM
+                            ? item.getCustomCategory() : item.getCategory().getDisplayName());
         }}
     private void showDatabaseError(SQLException exception) {
         System.out.println("Помилка бази даних: " + exception.getMessage());

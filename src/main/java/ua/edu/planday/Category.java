@@ -5,7 +5,8 @@ public enum Category {
     WORK("Робота"),
     SPORT("Спорт"),
     REST("Відпочинок"),
-    OTHER("Інше");
+    OTHER("Інше"),
+    CUSTOM("Власна");
     private final String displayName;
     Category(String displayName) {
         this.displayName = displayName;

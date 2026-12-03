@@ -21,13 +21,19 @@ public class ScheduleManager {
 
     public ScheduleItem addItem(String title, LocalDate date, LocalTime startTime, int duration,
                                 Category category, String note) throws SQLException {
-        validate(title, duration);
+        return addItem(title, date, startTime, duration, category, null, note);
+    }
+
+    public ScheduleItem addItem(String title, LocalDate date, LocalTime startTime, int duration,
+                                Category category, String customCategory, String note) throws SQLException {
+        validate(title, duration, category, customCategory);
         ScheduleItem item = new ScheduleItemBuilder()
                 .title(title.trim())
                 .date(date)
                 .startTime(startTime)
                 .durationMinutes(duration)
                 .category(category)
+                .customCategory(cleanCustomCategory(customCategory))
                 .note(note)
                 .build();
         if (hasTimeConflict(item, 0)) {
@@ -38,16 +44,22 @@ public class ScheduleManager {
 
     public boolean updateItem(long id, String title, LocalDate date, LocalTime startTime, int duration,
                               Category category, String note) throws SQLException {
+        return updateItem(id, title, date, startTime, duration, category, null, note);
+    }
+
+    public boolean updateItem(long id, String title, LocalDate date, LocalTime startTime, int duration,
+                              Category category, String customCategory, String note) throws SQLException {
         if (storage.findById(id) == null) {
             return false;
         }
-        validate(title, duration);
+        validate(title, duration, category, customCategory);
         ScheduleItem item = new ScheduleItemBuilder()
                 .title(title.trim())
                 .date(date)
                 .startTime(startTime)
                 .durationMinutes(duration)
                 .category(category)
+                .customCategory(cleanCustomCategory(customCategory))
                 .note(note)
                 .build();
         if (hasTimeConflict(item, id)) {
@@ -81,12 +93,22 @@ public class ScheduleManager {
         return conflictChecker.hasConflict(newItem, storage.findByDate(newItem.getDate()), ignoredId);
     }
 
-    private void validate(String title, int duration) {
+    private void validate(String title, int duration, Category category, String customCategory) {
         if (title == null || title.isBlank()) {
             throw new IllegalArgumentException("Назва не може бути порожньою.");
         }
         if (duration <= 0) {
             throw new IllegalArgumentException("Тривалість має бути більшою за 0.");
         }
+        if (category == Category.CUSTOM && (customCategory == null || customCategory.isBlank())) {
+            throw new IllegalArgumentException("Оберіть власну категорію.");
+        }
+    }
+
+    private String cleanCustomCategory(String customCategory) {
+        if (customCategory == null || customCategory.isBlank()) {
+            return null;
+        }
+        return customCategory.trim();
     }
 }

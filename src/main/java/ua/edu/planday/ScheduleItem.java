@@ -8,18 +8,28 @@ public class ScheduleItem {
     private LocalTime startTime;
     private int durationMinutes;
     private Category category;
+    private String customCategory;
     private String note;
     public ScheduleItem(String title, LocalDate date, LocalTime startTime,
                         int durationMinutes, Category category, String note) {
+        this(title, date, startTime, durationMinutes, category, null, note);
+    }
+    public ScheduleItem(String title, LocalDate date, LocalTime startTime,
+                        int durationMinutes, Category category, String customCategory, String note) {
         this.title = title;
         this.date = date;
         this.startTime = startTime;
         this.durationMinutes = durationMinutes;
         this.category = category;
+        this.customCategory = customCategory;
         this.note = note;}
     public ScheduleItem(long id, String title, LocalDate date, LocalTime startTime,
                         int durationMinutes, Category category, String note) {
-        this(title, date, startTime, durationMinutes, category, note);
+        this(id, title, date, startTime, durationMinutes, category, null, note);
+    }
+    public ScheduleItem(long id, String title, LocalDate date, LocalTime startTime,
+                        int durationMinutes, Category category, String customCategory, String note) {
+        this(title, date, startTime, durationMinutes, category, customCategory, note);
         this.id = id;
     }
     public long getId() {
@@ -39,6 +49,9 @@ public class ScheduleItem {
     }
     public Category getCategory() {
         return category;
+    }
+    public String getCustomCategory() {
+        return customCategory;
     }
     public String getNote() {
         return note;
