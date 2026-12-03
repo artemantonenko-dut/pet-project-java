@@ -10,7 +10,7 @@ import java.util.Set;
 public class BotRunner implements AutoCloseable {
     private TelegramBotsLongPollingApplication application;
 
-    public boolean start(ScheduleManager manager) {
+    public boolean start(ScheduleManager manager, CustomCategoryDao customCategoryDao) {
         String token = AppSettings.get("PLANDAY_BOT_TOKEN", "");
         Set<Long> allowedChatIds = readAllowedChatIds();
         if (token.isBlank() || allowedChatIds.isEmpty()) {
@@ -18,7 +18,7 @@ public class BotRunner implements AutoCloseable {
         }
         try {
             application = new TelegramBotsLongPollingApplication();
-            application.registerBot(token, new PlanDayBot(token, manager, allowedChatIds));
+            application.registerBot(token, new PlanDayBot(token, manager, customCategoryDao, allowedChatIds));
             System.out.println("PlanDay bot запущено.");
             return true;
         } catch (TelegramApiException exception) {

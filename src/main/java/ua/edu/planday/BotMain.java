@@ -7,7 +7,9 @@ public class BotMain {
         try (Connection connection = DatabaseConnection.getConnection();
              BotRunner bot = new BotRunner()) {
             ScheduleManager manager = new ScheduleManager(new ScheduleItemDao(connection));
-            if (!bot.start(manager)) {
+            CustomCategoryDao customCategoryDao = new CustomCategoryDao(connection);
+            customCategoryDao.prepareTable();
+            if (!bot.start(manager, customCategoryDao)) {
                 System.out.println("Вкажіть PLANDAY_BOT_TOKEN і PLANDAY_ALLOWED_CHAT_IDS у файлі .env.");
                 return;
             }

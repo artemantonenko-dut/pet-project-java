@@ -84,7 +84,7 @@ public class PlanDayApp extends Application {
             loadCustomCategories();
             manager = new ScheduleManager(new ScheduleItemDao(connection));
             botRunner = new BotRunner();
-            botRunner.start(manager);
+            botRunner.start(manager, customCategoryDao);
             buildInterface();
             scene = new Scene(root, 1180, 720);
             scene.getStylesheets().add(getClass().getResource("/styles/app.css").toExternalForm());
@@ -318,7 +318,6 @@ public class PlanDayApp extends Application {
         previousCategoryButton = iconButton("chevron-left", () -> moveCategoryPage(-1));
         previousCategoryButton.getStyleClass().add("category-nav");
         categoryButtonsBox = new HBox(5);
-        HBox.setHgrow(categoryButtonsBox, Priority.ALWAYS);
         nextCategoryButton = iconButton("chevron-right", () -> moveCategoryPage(1));
         nextCategoryButton.getStyleClass().add("category-nav");
         Button addButton = iconButton("plus", this::showCustomCategoryRow);
@@ -335,7 +334,6 @@ public class PlanDayApp extends Application {
         previousFilterButton = iconButton("chevron-left", () -> moveFilterPage(-1));
         previousFilterButton.getStyleClass().add("filter-nav");
         filterButtonsBox = new HBox(5);
-        HBox.setHgrow(filterButtonsBox, Priority.ALWAYS);
         nextFilterButton = iconButton("chevron-right", () -> moveFilterPage(1));
         nextFilterButton.getStyleClass().add("filter-nav");
         picker.getChildren().addAll(previousFilterButton, filterButtonsBox, nextFilterButton);
@@ -362,6 +360,7 @@ public class PlanDayApp extends Application {
             choices.add(new FilterChoice(Category.CUSTOM, customCategory, shortCustomName(customCategory)));
         }
 
+        boolean hasMorePages = choices.size() > 6;
         int lastOffset = Math.max(0, choices.size() - 6);
         filterOffset = Math.min(filterOffset, lastOffset);
         int end = Math.min(filterOffset + 6, choices.size());
@@ -379,6 +378,12 @@ public class PlanDayApp extends Application {
             visibleFilterChoices.add(choice);
             filterButtonsBox.getChildren().add(button);
         }
+        boolean canGoBack = hasMorePages && filterOffset > 0;
+        boolean canGoNext = hasMorePages && filterOffset < lastOffset;
+        previousFilterButton.setVisible(canGoBack);
+        previousFilterButton.setManaged(canGoBack);
+        nextFilterButton.setVisible(canGoNext);
+        nextFilterButton.setManaged(canGoNext);
         previousFilterButton.setDisable(filterOffset == 0);
         nextFilterButton.setDisable(filterOffset >= lastOffset);
         updateFilterButtons();
@@ -600,6 +605,7 @@ public class PlanDayApp extends Application {
             allChoices.add(new CategoryChoice(Category.CUSTOM, customCategory, shortCustomName(customCategory)));
         }
 
+        boolean hasMorePages = allChoices.size() > 4;
         int lastOffset = Math.max(0, allChoices.size() - 4);
         categoryOffset = Math.min(categoryOffset, lastOffset);
         int end = Math.min(categoryOffset + 4, allChoices.size());
@@ -619,6 +625,12 @@ public class PlanDayApp extends Application {
             categoryButtonsBox.getChildren().add(button);
         }
         if (previousCategoryButton != null) {
+            boolean canGoBack = hasMorePages && categoryOffset > 0;
+            boolean canGoNext = hasMorePages && categoryOffset < lastOffset;
+            previousCategoryButton.setVisible(canGoBack);
+            previousCategoryButton.setManaged(canGoBack);
+            nextCategoryButton.setVisible(canGoNext);
+            nextCategoryButton.setManaged(canGoNext);
             previousCategoryButton.setDisable(categoryOffset == 0);
             nextCategoryButton.setDisable(categoryOffset >= lastOffset);
         }
