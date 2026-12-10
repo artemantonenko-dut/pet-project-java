@@ -19,7 +19,7 @@ public class Main {
             ScheduleItemDao itemDao = new ScheduleItemDao(connection);
             new ConsoleMenu(new ScheduleManager(itemDao)).start();
         } catch (SQLException exception) {
-            System.out.println("Не вдалося підключитися до PostgreSQL.");
+            System.out.println("Не вдалося відкрити локальну базу даних.");
         }
     }
 }

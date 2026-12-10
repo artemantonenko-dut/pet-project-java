@@ -4,6 +4,7 @@ import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.sql.Time;
 import java.sql.Types;
 import java.time.LocalDate;
@@ -17,10 +18,11 @@ public class ScheduleItemDao {
     public ScheduleItem save(ScheduleItem item) throws SQLException {
         String sql = "INSERT INTO schedule_items "
                 + "(title, planned_date, start_time, duration_minutes, category, custom_category, note) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id";
-        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                + "VALUES (?, ?, ?, ?, ?, ?, ?)";
+        try (PreparedStatement statement = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             fillStatement(statement, item);
-            try (ResultSet result = statement.executeQuery()) {
+            statement.executeUpdate();
+            try (ResultSet result = statement.getGeneratedKeys()) {
                 result.next();
                 return new ScheduleItem(result.getLong("id"), item.getTitle(), item.getDate(),
                         item.getStartTime(), item.getDurationMinutes(), item.getCategory(),

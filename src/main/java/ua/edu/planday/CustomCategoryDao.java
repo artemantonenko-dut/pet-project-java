@@ -37,9 +37,13 @@ public class CustomCategoryDao {
     }
 
     public boolean add(String name) throws SQLException {
-        String sql = "INSERT INTO custom_categories (name) VALUES (?) ON CONFLICT (name) DO NOTHING";
+        String cleanName = name.trim();
+        if (findAll().contains(cleanName)) {
+            return false;
+        }
+        String sql = "INSERT INTO custom_categories (name) VALUES (?)";
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, name.trim());
+            statement.setString(1, cleanName);
             return statement.executeUpdate() == 1;
         }
     }

@@ -115,7 +115,7 @@ public class PlanDayApp extends Application {
         box.setPadding(new Insets(40));
         Label title = new Label("PlanDay");
         title.getStyleClass().add("error-logo");
-        Label message = new Label("Не вдалося підключитися до PostgreSQL.\nПеревірте базу plan_day і змінні середовища.");
+        Label message = new Label("Не вдалося відкрити локальну базу даних.\nПеревірте права доступу до папки проєкту.");
         message.getStyleClass().add("connection-message");
         message.setWrapText(true);
         box.getChildren().addAll(title, message);
