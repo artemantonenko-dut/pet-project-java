@@ -21,7 +21,7 @@ public class BotRunner implements AutoCloseable {
             application = new TelegramBotsLongPollingApplication();
             bot = new PlanDayBot(token, manager, customCategoryDao, allowedChatIds);
             application.registerBot(token, bot);
-            bot.scheduleTodayReminders();
+            bot.scheduleUpcomingReminders();
             System.out.println("PlanDay bot запущено.");
             return true;
         } catch (TelegramApiException exception) {

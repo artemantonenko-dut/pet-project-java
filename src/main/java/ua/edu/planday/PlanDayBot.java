@@ -624,9 +624,9 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
         drafts.remove(chatId);
     }
 
-    public void scheduleTodayReminders() {
+    public void scheduleUpcomingReminders() {
         try {
-            for (ScheduleItem item : manager.getItemsForDate(LocalDate.now())) {
+            for (ScheduleItem item : manager.getItemsForWeek(LocalDate.now())) {
                 for (Long chatId : allowedChatIds) {
                     scheduleReminder(chatId, item);
                 }
