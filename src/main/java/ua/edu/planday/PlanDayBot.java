@@ -76,7 +76,7 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
             waitingForItem.remove(chatId);
             selectedCategories.remove(chatId);
             selectedCustomCategories.remove(chatId);
-            editMessage(chatId, messageId, "<b>Додати справу</b>\n\nСпочатку оберіть категорію:", categoryKeyboard());
+            editMessage(chatId, messageId, "<b>➕ Додати справу</b>\n\nСпочатку оберіть категорію:", categoryKeyboard());
         } else if (action.startsWith("category:")) {
             Category category = Category.valueOf(action.substring(9));
             selectCategory(chatId, messageId, category, null);
@@ -145,7 +145,7 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
 
     private String getItemsForDay(LocalDate date) {
         try {
-            return formatItems("Справи на сьогодні", manager.getItemsForDate(date));
+            return formatItems("📅 Справи на сьогодні", manager.getItemsForDate(date));
         } catch (SQLException exception) {
             return "<b>Помилка</b>\nНе вдалося прочитати розклад.";
         }
@@ -153,7 +153,7 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
 
     private String getItemsForWeek() {
         try {
-            return formatItems("Справи на тиждень", manager.getItemsForWeek(LocalDate.now()));
+            return formatItems("🗓 Справи на тиждень", manager.getItemsForWeek(LocalDate.now()));
         } catch (SQLException exception) {
             return "<b>Помилка</b>\nНе вдалося прочитати розклад.";
         }
