@@ -31,7 +31,7 @@ public class ScheduleManager {
 
     public ScheduleItem addItem(String title, LocalDate date, LocalTime startTime, int duration,
                                 Category category, String customCategory, String note, int reminderMinutes) throws SQLException {
-        validate(title, duration, category, customCategory, reminderMinutes);
+        validate(title, date, startTime, duration, category, customCategory, reminderMinutes);
         ScheduleItem item = new ScheduleItemBuilder()
                 .title(title.trim())
                 .date(date)
@@ -63,7 +63,7 @@ public class ScheduleManager {
         if (storage.findById(id) == null) {
             return false;
         }
-        validate(title, duration, category, customCategory, reminderMinutes);
+        validate(title, date, startTime, duration, category, customCategory, reminderMinutes);
         ScheduleItem item = new ScheduleItemBuilder()
                 .title(title.trim())
                 .date(date)
@@ -85,10 +85,9 @@ public class ScheduleManager {
     }
 
     public List<ScheduleItem> getItemsForWeek(LocalDate anyDayOfWeek) throws SQLException {
-        LocalDate monday = anyDayOfWeek.minusDays(anyDayOfWeek.getDayOfWeek().getValue() - 1L);
         List<ScheduleItem> result = new ArrayList<>();
         for (int day = 0; day < 7; day++) {
-            result.addAll(storage.findByDate(monday.plusDays(day)));
+            result.addAll(storage.findByDate(anyDayOfWeek.plusDays(day)));
         }
         return result;
     }
@@ -105,12 +104,23 @@ public class ScheduleManager {
         return conflictChecker.hasConflict(newItem, storage.findByDate(newItem.getDate()), ignoredId);
     }
 
-    private void validate(String title, int duration, Category category, String customCategory, int reminderMinutes) {
+    private void validate(String title, LocalDate date, LocalTime startTime, int duration,
+                          Category category, String customCategory, int reminderMinutes) {
         if (title == null || title.isBlank()) {
             throw new IllegalArgumentException("Назва не може бути порожньою.");
         }
         if (duration <= 0) {
             throw new IllegalArgumentException("Тривалість має бути більшою за 0.");
+        }
+        LocalDate today = LocalDate.now();
+        if (date == null || date.isBefore(today)) {
+            throw new IllegalArgumentException("Не можна створити запис на минулу дату.");
+        }
+        if (date.isAfter(today.plusDays(6))) {
+            throw new IllegalArgumentException("Неможливо створити запис на цю дату, бо вона виходить за межі найближчих 7 днів.");
+        }
+        if (date.equals(today) && (startTime == null || !startTime.isAfter(LocalTime.now()))) {
+            throw new IllegalArgumentException("Час початку справи на сьогодні вже минув.");
         }
         if (category == Category.CUSTOM && (customCategory == null || customCategory.isBlank())) {
             throw new IllegalArgumentException("Оберіть власну категорію.");

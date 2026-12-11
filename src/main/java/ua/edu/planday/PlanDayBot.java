@@ -199,15 +199,27 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
             return;
         }
         String customCategory = selectedCustomCategories.get(chatId);
-        String[] parts = text.split(";", 4);
-        if (parts.length < 3) {
+        String[] parts = text.split(";", 5);
+        if (parts.length < 4) {
             updateLastMessage(chatId, "<b>⚠️ Неправильний формат.</b>\n\n" + itemFormatHint(), cancelKeyboard());
             return;
         }
         try {
-            String note = parts.length == 4 ? parts[3].trim() : "Додано через Telegram";
-            DraftItem draft = new DraftItem(parts[0].trim(), LocalTime.parse(parts[1].trim()),
-                    Integer.parseInt(parts[2].trim()), category, customCategory, note);
+            String note = parts.length == 5 ? parts[4].trim() : "Додано через Telegram";
+            DraftItem draft = new DraftItem(parts[0].trim(), LocalDate.parse(parts[1].trim()),
+                    LocalTime.parse(parts[2].trim()), Integer.parseInt(parts[3].trim()), category, customCategory, note);
+            if (draft.date.isAfter(LocalDate.now().plusDays(6))) {
+                updateLastMessage(chatId, "<b>⚠️ Неможливо створити запис на цю дату.</b>\n\nВона виходить за межі найближчих 7 днів.", cancelKeyboard());
+                return;
+            }
+            if (draft.date.isBefore(LocalDate.now())) {
+                updateLastMessage(chatId, "<b>⚠️ Неможливо створити запис на минулу дату.</b>", cancelKeyboard());
+                return;
+            }
+            if (draft.date.equals(LocalDate.now()) && !draft.time.isAfter(LocalTime.now())) {
+                updateLastMessage(chatId, "<b>⚠️ Час початку справи на сьогодні вже минув.</b>", cancelKeyboard());
+                return;
+            }
             drafts.put(chatId, draft);
             waitingForItem.remove(chatId);
             waitingForReminder.add(chatId);
@@ -251,7 +263,7 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
                 return;
             }
             String note = parts.length == 4 ? parts[3].trim() : oldItem.getNote();
-            drafts.put(chatId, new DraftItem(parts[0].trim(), LocalTime.parse(parts[1].trim()),
+            drafts.put(chatId, new DraftItem(parts[0].trim(), oldItem.getDate(), LocalTime.parse(parts[1].trim()),
                     Integer.parseInt(parts[2].trim()), category, selectedCustomCategories.get(chatId),
                     note, oldItem.getReminderMinutes()));
             waitingForEdit.remove(chatId);
@@ -273,6 +285,11 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
         }
         boolean edit = reminderForEdit.contains(chatId);
         try {
+            if (reminderMinutes > 0 && !LocalDateTime.of(draft.date, draft.time)
+                    .minusMinutes(reminderMinutes).isAfter(LocalDateTime.now())) {
+                updateLastMessage(chatId, "<b>⚠️ Час нагадування вже минув.</b>\n\nВкажіть менше число або вимкніть нагадування.", reminderKeyboard(edit));
+                return;
+            }
             ScheduleItem item;
             if (edit) {
                 Long id = selectedForEdit.get(chatId);
@@ -285,7 +302,7 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
                 item = manager.getItemById(id);
                 cancelReminder(chatId, id);
             } else {
-                item = manager.addItem(draft.title, LocalDate.now(), draft.time, draft.duration,
+                item = manager.addItem(draft.title, draft.date, draft.time, draft.duration,
                         draft.category, draft.customCategory, draft.note, reminderMinutes);
             }
             waitingForReminder.remove(chatId);
@@ -299,7 +316,8 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
             }
             String reminder = reminderMinutes == 0 ? "🔕 Без нагадування" : "🔔 Нагадування за " + reminderMinutes + " хв.";
             String result = edit ? "<b>✅ Справу змінено</b>" : "<b>✅ Справу додано</b>";
-            editMessage(chatId, messageId, result + "\n\n" + reminder, resultKeyboard());
+            editMessage(chatId, messageId, result + "\n\n📅 " + item.getDate().format(DateTimeFormatter.ofPattern("dd.MM"))
+                    + "\n" + reminder, resultKeyboard());
         } catch (SQLException | IllegalArgumentException exception) {
             updateLastMessage(chatId, "<b>⚠️ Не вдалося зберегти справу.</b>\n\nПеревірте час, тривалість і перетини.", reminderKeyboard(edit));
         }
@@ -433,8 +451,8 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
         return "<b>ℹ️ Як користуватися ботом</b>\n\n"
                 + "Натисніть <b>Сьогодні</b> або <b>Тиждень</b>, щоб побачити розклад.\n\n"
                 + "Для нової справи натисніть <b>Додати справу</b>, оберіть категорію і надішліть:\n"
-                + "<code>Назва; 10:30; 60; Примітка</code>\n\n"
-                + "Примітка - необов'язкова.\n\n"
+                + "<code>Назва; 2026-12-15; 10:30; 60; Примітка</code>\n\n"
+                + "Примітка - необов'язкова. Дата має бути від сьогодні до наступних 7 днів.\n\n"
                 + "У розділі <b>Категорії</b> можна додати власну категорію.\n\n"
                 + "Через кнопки можна змінювати, видаляти й шукати справи за датою та часом.\n\n"
                 + "Бот не дозволить додати дві справи на один час.";
@@ -700,9 +718,10 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
     }
 
     private String itemFormatHint() {
-        return "Надішліть справу одним повідомленням:\n<code>Назва; 10:30; 60; Примітка</code>"
-                + "\n\n<b>10:30</b> - час початку\n<b>60</b> - тривалість у хвилинах\n"
-                + "<b>Примітка</b> - необов'язкове четверте поле";
+        return "Надішліть справу одним повідомленням:\n<code>Назва; 2026-12-15; 10:30; 60; Примітка</code>"
+                + "\n\n<b>2026-12-15</b> - дата (від сьогодні до наступних 7 днів)\n"
+                + "<b>10:30</b> - час початку\n<b>60</b> - тривалість у хвилинах\n"
+                + "<b>Примітка</b> - необов'язкове п'яте поле";
     }
 
     private String editItemHint(Category category, String customCategory, ScheduleItem item) {
@@ -735,6 +754,7 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
 
     private static class DraftItem {
         private final String title;
+        private final LocalDate date;
         private final LocalTime time;
         private final int duration;
         private final Category category;
@@ -742,13 +762,14 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
         private final String note;
         private final int reminderMinutes;
 
-        private DraftItem(String title, LocalTime time, int duration, Category category, String customCategory, String note) {
-            this(title, time, duration, category, customCategory, note, 0);
+        private DraftItem(String title, LocalDate date, LocalTime time, int duration, Category category, String customCategory, String note) {
+            this(title, date, time, duration, category, customCategory, note, 0);
         }
 
-        private DraftItem(String title, LocalTime time, int duration, Category category, String customCategory,
+        private DraftItem(String title, LocalDate date, LocalTime time, int duration, Category category, String customCategory,
                           String note, int reminderMinutes) {
             this.title = title;
+            this.date = date;
             this.time = time;
             this.duration = duration;
             this.category = category;
