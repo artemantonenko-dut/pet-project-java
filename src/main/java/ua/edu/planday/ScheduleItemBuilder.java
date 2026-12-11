@@ -9,6 +9,7 @@ public class ScheduleItemBuilder {
     private Category category;
     private String customCategory;
     private String note;
+    private int reminderMinutes;
     public ScheduleItemBuilder title(String title) {
         this.title = title;
         return this;}
@@ -32,6 +33,10 @@ public class ScheduleItemBuilder {
     public ScheduleItemBuilder note(String note) {
         this.note = note;
 	return this;}
+    public ScheduleItemBuilder reminderMinutes(int reminderMinutes) {
+        this.reminderMinutes = reminderMinutes;
+        return this;
+    }
     public ScheduleItem build() {
-        return new ScheduleItem(title, date, startTime, durationMinutes, category, customCategory, note);
+        return new ScheduleItem(title, date, startTime, durationMinutes, category, customCategory, note, reminderMinutes);
 }}

@@ -17,8 +17,8 @@ public class ScheduleItemDao {
     }
     public ScheduleItem save(ScheduleItem item) throws SQLException {
         String sql = "INSERT INTO schedule_items "
-                + "(title, planned_date, start_time, duration_minutes, category, custom_category, note) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?)";
+                + "(title, planned_date, start_time, duration_minutes, category, custom_category, note, reminder_minutes) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
         try (PreparedStatement statement = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             fillStatement(statement, item);
             statement.executeUpdate();
@@ -26,7 +26,7 @@ public class ScheduleItemDao {
                 result.next();
                 return new ScheduleItem(result.getLong("id"), item.getTitle(), item.getDate(),
                         item.getStartTime(), item.getDurationMinutes(), item.getCategory(),
-                        item.getCustomCategory(), item.getNote());
+                        item.getCustomCategory(), item.getNote(), item.getReminderMinutes());
             }}}
     public List<ScheduleItem> findByDate(LocalDate date) throws SQLException {
         String sql = "SELECT * FROM schedule_items WHERE planned_date = ? ORDER BY start_time";
@@ -52,10 +52,10 @@ public class ScheduleItemDao {
             }}}
     public boolean update(long id, ScheduleItem item) throws SQLException {
         String sql = "UPDATE schedule_items SET title = ?, planned_date = ?, start_time = ?, "
-                + "duration_minutes = ?, category = ?, custom_category = ?, note = ? WHERE id = ?";
+                + "duration_minutes = ?, category = ?, custom_category = ?, note = ?, reminder_minutes = ? WHERE id = ?";
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             fillStatement(statement, item);
-            statement.setLong(8, id);
+            statement.setLong(9, id);
             return statement.executeUpdate() == 1;
         }
     }
@@ -78,7 +78,9 @@ public class ScheduleItemDao {
         if (item.getNote() == null || item.getNote().isBlank()) {
             statement.setNull(7, Types.VARCHAR);
         } else { statement.setString(7, item.getNote());
-        }}
+        }
+        statement.setInt(8, item.getReminderMinutes());
+    }
     private ScheduleItem mapItem(ResultSet result) throws SQLException {
         return new ScheduleItem(
                 result.getLong("id"),
@@ -88,5 +90,6 @@ public class ScheduleItemDao {
                 result.getInt("duration_minutes"),
                 Category.valueOf(result.getString("category")),
                 result.getString("custom_category"),
-                result.getString("note")
+                result.getString("note"),
+                result.getInt("reminder_minutes")
         );}}

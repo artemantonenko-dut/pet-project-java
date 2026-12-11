@@ -6,7 +6,8 @@ CREATE TABLE IF NOT EXISTS schedule_items (
     duration_minutes INTEGER NOT NULL CHECK (duration_minutes > 0),
     category VARCHAR(20) NOT NULL,
     custom_category VARCHAR(50),
-    note VARCHAR(250)
+    note VARCHAR(250),
+    reminder_minutes INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS custom_categories (

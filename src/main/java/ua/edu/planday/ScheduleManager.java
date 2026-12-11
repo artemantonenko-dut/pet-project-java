@@ -26,7 +26,12 @@ public class ScheduleManager {
 
     public ScheduleItem addItem(String title, LocalDate date, LocalTime startTime, int duration,
                                 Category category, String customCategory, String note) throws SQLException {
-        validate(title, duration, category, customCategory);
+        return addItem(title, date, startTime, duration, category, customCategory, note, 0);
+    }
+
+    public ScheduleItem addItem(String title, LocalDate date, LocalTime startTime, int duration,
+                                Category category, String customCategory, String note, int reminderMinutes) throws SQLException {
+        validate(title, duration, category, customCategory, reminderMinutes);
         ScheduleItem item = new ScheduleItemBuilder()
                 .title(title.trim())
                 .date(date)
@@ -35,6 +40,7 @@ public class ScheduleManager {
                 .category(category)
                 .customCategory(cleanCustomCategory(customCategory))
                 .note(note)
+                .reminderMinutes(reminderMinutes)
                 .build();
         if (hasTimeConflict(item, 0)) {
             throw new IllegalArgumentException("На цей час уже є інший запис.");
@@ -49,10 +55,15 @@ public class ScheduleManager {
 
     public boolean updateItem(long id, String title, LocalDate date, LocalTime startTime, int duration,
                               Category category, String customCategory, String note) throws SQLException {
+        return updateItem(id, title, date, startTime, duration, category, customCategory, note, 0);
+    }
+
+    public boolean updateItem(long id, String title, LocalDate date, LocalTime startTime, int duration,
+                              Category category, String customCategory, String note, int reminderMinutes) throws SQLException {
         if (storage.findById(id) == null) {
             return false;
         }
-        validate(title, duration, category, customCategory);
+        validate(title, duration, category, customCategory, reminderMinutes);
         ScheduleItem item = new ScheduleItemBuilder()
                 .title(title.trim())
                 .date(date)
@@ -61,6 +72,7 @@ public class ScheduleManager {
                 .category(category)
                 .customCategory(cleanCustomCategory(customCategory))
                 .note(note)
+                .reminderMinutes(reminderMinutes)
                 .build();
         if (hasTimeConflict(item, id)) {
             throw new IllegalArgumentException("На цей час уже є інший запис.");
@@ -93,7 +105,7 @@ public class ScheduleManager {
         return conflictChecker.hasConflict(newItem, storage.findByDate(newItem.getDate()), ignoredId);
     }
 
-    private void validate(String title, int duration, Category category, String customCategory) {
+    private void validate(String title, int duration, Category category, String customCategory, int reminderMinutes) {
         if (title == null || title.isBlank()) {
             throw new IllegalArgumentException("Назва не може бути порожньою.");
         }
@@ -102,6 +114,9 @@ public class ScheduleManager {
         }
         if (category == Category.CUSTOM && (customCategory == null || customCategory.isBlank())) {
             throw new IllegalArgumentException("Оберіть власну категорію.");
+        }
+        if (reminderMinutes < 0 || reminderMinutes > 360) {
+            throw new IllegalArgumentException("Нагадування має бути від 1 до 360 хвилин.");
         }
     }
 

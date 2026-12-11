@@ -16,7 +16,10 @@ import org.telegram.telegrambots.meta.generics.TelegramClient;
 
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.Duration;
+import java.time.format.DateTimeParseException;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -24,6 +27,10 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 
 public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
     private final DateTimeFormatter dateFormat = DateTimeFormatter.ofPattern("dd.MM");
@@ -32,11 +39,20 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
     private final CustomCategoryDao customCategoryDao;
     private final Set<Long> allowedChatIds;
     private final Set<Long> waitingForItem = new HashSet<>();
+    private final Set<Long> waitingForEdit = new HashSet<>();
     private final Set<Long> waitingForCategory = new HashSet<>();
+    private final Set<Long> waitingForSearch = new HashSet<>();
+    private final Set<Long> waitingForReminder = new HashSet<>();
+    private final Set<Long> reminderForEdit = new HashSet<>();
     private final Set<Long> categoryForItem = new HashSet<>();
     private final Map<Long, Category> selectedCategories = new HashMap<>();
     private final Map<Long, String> selectedCustomCategories = new HashMap<>();
+    private final Map<Long, Long> selectedForDelete = new HashMap<>();
+    private final Map<Long, Long> selectedForEdit = new HashMap<>();
+    private final Map<Long, DraftItem> drafts = new HashMap<>();
     private final Map<Long, Integer> menuMessageIds = new HashMap<>();
+    private final Map<String, ScheduledFuture<?>> scheduledReminders = new HashMap<>();
+    private final ScheduledExecutorService reminderExecutor = Executors.newSingleThreadScheduledExecutor();
 
     public PlanDayBot(String token, ScheduleManager manager, CustomCategoryDao customCategoryDao,
                       Set<Long> allowedChatIds) {
@@ -74,19 +90,44 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
             editMessage(chatId, messageId, getItemsForDay(LocalDate.now()), resultKeyboard());
         } else if (action.equals("week")) {
             editMessage(chatId, messageId, getItemsForWeek(), resultKeyboard());
+        } else if (action.equals("delete")) {
+            showDeleteItems(chatId, messageId);
+        } else if (action.startsWith("delete:")) {
+            chooseItemForDelete(chatId, messageId, Long.parseLong(action.substring(7)));
+        } else if (action.startsWith("confirmdelete:")) {
+            deleteSelectedItem(chatId, messageId, Long.parseLong(action.substring(14)));
+        } else if (action.equals("edit")) {
+            showEditItems(chatId, messageId);
+        } else if (action.startsWith("edit:")) {
+            chooseItemForEdit(chatId, messageId, Long.parseLong(action.substring(5)));
+        } else if (action.equals("search")) {
+            clearBotState(chatId);
+            waitingForSearch.add(chatId);
+            editMessage(chatId, messageId, "<b>🔍 Пошук справ</b>\n\nНадішліть дату або дату й час:\n"
+                    + "<code>2026-12-11</code>\n<code>2026-12-11; 14:30</code>", cancelKeyboard());
         } else if (action.equals("add")) {
-            waitingForItem.remove(chatId);
-            waitingForCategory.remove(chatId);
-            categoryForItem.remove(chatId);
-            selectedCategories.remove(chatId);
-            selectedCustomCategories.remove(chatId);
+            clearBotState(chatId);
             editMessage(chatId, messageId, "<b>➕ Додати справу</b>\n\nСпочатку оберіть категорію:", categoryKeyboard());
+        } else if (action.equals("skipreminder")) {
+            saveDraft(chatId, messageId, 0);
+        } else if (action.equals("reminderoff")) {
+            saveDraft(chatId, messageId, 0);
+        } else if (action.equals("reminderkeep")) {
+            DraftItem draft = drafts.get(chatId);
+            if (draft != null) {
+                saveDraft(chatId, messageId, draft.reminderMinutes);
+            }
         } else if (action.equals("categories")) {
             editMessage(chatId, messageId, getCategories(), categoryListKeyboard());
         } else if (action.equals("newcategory") || action.equals("newcategoryitem")) {
             waitingForItem.remove(chatId);
+            waitingForEdit.remove(chatId);
             selectedCategories.remove(chatId);
             selectedCustomCategories.remove(chatId);
+            selectedForDelete.remove(chatId);
+            if (action.equals("newcategory")) {
+                selectedForEdit.remove(chatId);
+            }
             if (action.equals("newcategoryitem")) {
                 categoryForItem.add(chatId);
             } else {
@@ -106,18 +147,10 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
                 selectCategory(chatId, messageId, Category.CUSTOM, customCategories.get(index));
             }
         } else if (action.equals("menu")) {
-            waitingForItem.remove(chatId);
-            waitingForCategory.remove(chatId);
-            categoryForItem.remove(chatId);
-            selectedCategories.remove(chatId);
-            selectedCustomCategories.remove(chatId);
+            clearBotState(chatId);
             showMenu(chatId);
         } else if (action.equals("cancel")) {
-            waitingForItem.remove(chatId);
-            waitingForCategory.remove(chatId);
-            categoryForItem.remove(chatId);
-            selectedCategories.remove(chatId);
-            selectedCustomCategories.remove(chatId);
+            clearBotState(chatId);
             editMessage(chatId, messageId, "<b>Скасовано.</b>\n\nОберіть наступну дію.", menuKeyboard());
         }
     }
@@ -128,16 +161,16 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
             return;
         }
         if (text.equals("/start")) {
-            waitingForItem.remove(chatId);
-            waitingForCategory.remove(chatId);
-            categoryForItem.remove(chatId);
-            selectedCategories.remove(chatId);
-            selectedCustomCategories.remove(chatId);
+            clearBotState(chatId);
             showMenu(chatId);
             return;
         }
         if (text.equals("/help")) {
             updateLastMessage(chatId, helpText(), resultKeyboard());
+            return;
+        }
+        if (waitingForSearch.contains(chatId)) {
+            searchItems(chatId, text);
             return;
         }
         if (waitingForCategory.contains(chatId)) {
@@ -146,6 +179,14 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
         }
         if (waitingForItem.contains(chatId)) {
             addItem(chatId, text);
+            return;
+        }
+        if (waitingForReminder.contains(chatId)) {
+            saveReminder(chatId, text);
+            return;
+        }
+        if (waitingForEdit.contains(chatId)) {
+            updateItem(chatId, text);
             return;
         }
         showMenu(chatId);
@@ -158,21 +199,109 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
             return;
         }
         String customCategory = selectedCustomCategories.get(chatId);
-        String[] parts = text.split(";", 3);
-        if (parts.length != 3) {
+        String[] parts = text.split(";", 4);
+        if (parts.length < 3) {
             updateLastMessage(chatId, "<b>⚠️ Неправильний формат.</b>\n\n" + itemFormatHint(), cancelKeyboard());
             return;
         }
         try {
-            manager.addItem(parts[0].trim(), LocalDate.now(), LocalTime.parse(parts[1].trim()),
-                    Integer.parseInt(parts[2].trim()), category, customCategory, "Додано через Telegram");
+            String note = parts.length == 4 ? parts[3].trim() : "Додано через Telegram";
+            DraftItem draft = new DraftItem(parts[0].trim(), LocalTime.parse(parts[1].trim()),
+                    Integer.parseInt(parts[2].trim()), category, customCategory, note);
+            drafts.put(chatId, draft);
             waitingForItem.remove(chatId);
+            waitingForReminder.add(chatId);
+            updateLastMessage(chatId, "<b>🔔 Нагадування</b>\n\nЗа скільки хвилин нагадати про справу?\n"
+                    + "Введіть число від <b>1</b> до <b>360</b> або пропустіть цей крок.", reminderKeyboard(false));
+        } catch (IllegalArgumentException exception) {
+            updateLastMessage(chatId, "<b>⚠️ Неправильний формат.</b>\n\n" + itemFormatHint(), cancelKeyboard());
+        }
+    }
+
+    private void saveReminder(long chatId, String text) throws TelegramApiException, SQLException {
+        try {
+            int minutes = Integer.parseInt(text.trim());
+            if (minutes < 1 || minutes > 360) {
+                throw new NumberFormatException();
+            }
+            saveDraft(chatId, menuMessageIds.get(chatId), minutes);
+        } catch (NumberFormatException exception) {
+            updateLastMessage(chatId, "<b>⚠️ Введіть число від 1 до 360.</b>", reminderKeyboard(reminderForEdit.contains(chatId)));
+        }
+    }
+
+    private void updateItem(long chatId, String text) throws TelegramApiException, SQLException {
+        Long id = selectedForEdit.get(chatId);
+        Category category = selectedCategories.get(chatId);
+        if (id == null || category == null) {
+            updateLastMessage(chatId, "<b>⚠️ Оберіть справу та категорію.</b>", resultKeyboard());
+            return;
+        }
+        String[] parts = text.split(";", 4);
+        if (parts.length < 3) {
+            updateLastMessage(chatId, "<b>⚠️ Неправильний формат.</b>\n\n" + itemFormatHint(), cancelKeyboard());
+            return;
+        }
+        try {
+            ScheduleItem oldItem = manager.getItemById(id);
+            if (oldItem == null || !oldItem.getDate().equals(LocalDate.now())) {
+                waitingForEdit.remove(chatId);
+                selectedForEdit.remove(chatId);
+                updateLastMessage(chatId, "<b>⚠️ Запис не знайдено.</b>", resultKeyboard());
+                return;
+            }
+            String note = parts.length == 4 ? parts[3].trim() : oldItem.getNote();
+            drafts.put(chatId, new DraftItem(parts[0].trim(), LocalTime.parse(parts[1].trim()),
+                    Integer.parseInt(parts[2].trim()), category, selectedCustomCategories.get(chatId),
+                    note, oldItem.getReminderMinutes()));
+            waitingForEdit.remove(chatId);
+            reminderForEdit.add(chatId);
+            String reminder = oldItem.getReminderMinutes() == 0 ? "немає" : oldItem.getReminderMinutes() + " хв.";
+            updateLastMessage(chatId, "<b>🔔 Нагадування</b>\n\nПоточне: <b>" + reminder + "</b>\n"
+                    + "Введіть нове число від <b>1</b> до <b>360</b>, приберіть або залиште без змін.", reminderKeyboard(true));
+        } catch (SQLException | IllegalArgumentException exception) {
+            updateLastMessage(chatId, "<b>⚠️ Не вдалося змінити справу.</b>\n\nПеревірте час, тривалість і перетини.", cancelKeyboard());
+        }
+    }
+
+    private void saveDraft(long chatId, int messageId, int reminderMinutes) throws TelegramApiException, SQLException {
+        DraftItem draft = drafts.get(chatId);
+        if (draft == null) {
+            clearBotState(chatId);
+            showMenu(chatId);
+            return;
+        }
+        boolean edit = reminderForEdit.contains(chatId);
+        try {
+            ScheduleItem item;
+            if (edit) {
+                Long id = selectedForEdit.get(chatId);
+                if (id == null || !manager.updateItem(id, draft.title, LocalDate.now(), draft.time, draft.duration,
+                        draft.category, draft.customCategory, draft.note, reminderMinutes)) {
+                    clearBotState(chatId);
+                    editMessage(chatId, messageId, "<b>⚠️ Запис не знайдено.</b>", resultKeyboard());
+                    return;
+                }
+                item = manager.getItemById(id);
+                cancelReminder(chatId, id);
+            } else {
+                item = manager.addItem(draft.title, LocalDate.now(), draft.time, draft.duration,
+                        draft.category, draft.customCategory, draft.note, reminderMinutes);
+            }
+            waitingForReminder.remove(chatId);
+            reminderForEdit.remove(chatId);
+            drafts.remove(chatId);
+            selectedForEdit.remove(chatId);
             selectedCategories.remove(chatId);
             selectedCustomCategories.remove(chatId);
-            updateLastMessage(chatId, "<b>✅ Справу додано</b>\n\n📅 На сьогодні\n🏷 Категорія: "
-                    + escape(categoryName(category, customCategory)), resultKeyboard());
+            if (item != null) {
+                scheduleReminder(chatId, item);
+            }
+            String reminder = reminderMinutes == 0 ? "🔕 Без нагадування" : "🔔 Нагадування за " + reminderMinutes + " хв.";
+            String result = edit ? "<b>✅ Справу змінено</b>" : "<b>✅ Справу додано</b>";
+            editMessage(chatId, messageId, result + "\n\n" + reminder, resultKeyboard());
         } catch (SQLException | IllegalArgumentException exception) {
-            updateLastMessage(chatId, "<b>⚠️ Не вдалося додати справу.</b>\n\nПеревірте час, тривалість і перетини.", cancelKeyboard());
+            updateLastMessage(chatId, "<b>⚠️ Не вдалося зберегти справу.</b>\n\nПеревірте час, тривалість і перетини.", reminderKeyboard(edit));
         }
     }
 
@@ -198,6 +327,60 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
         updateLastMessage(chatId, "<b>✅ Категорію додано</b>\n\n🏷 " + escape(name), categoryListKeyboard());
     }
 
+    private void showDeleteItems(long chatId, int messageId) throws TelegramApiException, SQLException {
+        List<ScheduleItem> items = manager.getItemsForDate(LocalDate.now());
+        if (items.isEmpty()) {
+            editMessage(chatId, messageId, "<b>🗑 Видалити справу</b>\n\n<i>На сьогодні справ немає.</i>", resultKeyboard());
+            return;
+        }
+        editMessage(chatId, messageId, "<b>🗑 Видалити справу</b>\n\nОберіть запис, який потрібно видалити:", deleteKeyboard(items));
+    }
+
+    private void chooseItemForDelete(long chatId, int messageId, long id) throws TelegramApiException, SQLException {
+        ScheduleItem item = manager.getItemById(id);
+        if (item == null || !item.getDate().equals(LocalDate.now())) {
+            editMessage(chatId, messageId, "<b>⚠️ Запис не знайдено.</b>", resultKeyboard());
+            return;
+        }
+        selectedForDelete.put(chatId, id);
+        String text = "<b>🗑 Видалити справу?</b>\n\n<b>" + item.getStartTime() + "–"
+                + item.getEndTime() + "</b>\n" + escape(item.getTitle())
+                + "\n\nЦю дію не можна скасувати.";
+        editMessage(chatId, messageId, text, deleteConfirmKeyboard(id));
+    }
+
+    private void deleteSelectedItem(long chatId, int messageId, long id) throws TelegramApiException, SQLException {
+        Long selectedId = selectedForDelete.remove(chatId);
+        if (selectedId == null || selectedId != id || !manager.deleteItem(id)) {
+            editMessage(chatId, messageId, "<b>⚠️ Не вдалося видалити запис.</b>", resultKeyboard());
+            return;
+        }
+        cancelReminder(chatId, id);
+        editMessage(chatId, messageId, "<b>✅ Справу видалено.</b>", resultKeyboard());
+    }
+
+    private void showEditItems(long chatId, int messageId) throws TelegramApiException, SQLException {
+        List<ScheduleItem> items = manager.getItemsForDate(LocalDate.now());
+        if (items.isEmpty()) {
+            editMessage(chatId, messageId, "<b>✏️ Змінити справу</b>\n\n<i>На сьогодні справ немає.</i>", resultKeyboard());
+            return;
+        }
+        editMessage(chatId, messageId, "<b>✏️ Змінити справу</b>\n\nОберіть запис:", editKeyboard(items));
+    }
+
+    private void chooseItemForEdit(long chatId, int messageId, long id) throws TelegramApiException, SQLException {
+        ScheduleItem item = manager.getItemById(id);
+        if (item == null || !item.getDate().equals(LocalDate.now())) {
+            editMessage(chatId, messageId, "<b>⚠️ Запис не знайдено.</b>", resultKeyboard());
+            return;
+        }
+        selectedForEdit.put(chatId, id);
+        waitingForEdit.remove(chatId);
+        selectedCategories.remove(chatId);
+        selectedCustomCategories.remove(chatId);
+        editMessage(chatId, messageId, "<b>✏️ Змінити справу</b>\n\nСпочатку оберіть нову категорію:", categoryKeyboard());
+    }
+
     private String getItemsForDay(LocalDate date) {
         try {
             return formatItems("📅 Справи на сьогодні", manager.getItemsForDate(date));
@@ -211,6 +394,25 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
             return formatItems("🗓 Справи на тиждень", manager.getItemsForWeek(LocalDate.now()));
         } catch (SQLException exception) {
             return "<b>⚠️ Помилка</b>\nНе вдалося прочитати розклад.";
+        }
+    }
+
+    private void searchItems(long chatId, String text) throws TelegramApiException, SQLException {
+        String[] parts = text.split(";", 2);
+        try {
+            LocalDate date = LocalDate.parse(parts[0].trim());
+            List<ScheduleItem> items = manager.getItemsForDate(date);
+            String title = "🔍 Справи на " + date.format(dateFormat);
+            if (parts.length == 2) {
+                LocalTime time = LocalTime.parse(parts[1].trim());
+                items = items.stream().filter(item -> item.getStartTime().equals(time)).toList();
+                title += " · " + time;
+            }
+            waitingForSearch.remove(chatId);
+            updateLastMessage(chatId, formatItems(title, items), resultKeyboard());
+        } catch (DateTimeParseException exception) {
+            updateLastMessage(chatId, "<b>⚠️ Неправильний формат.</b>\n\nВведіть дату або дату й час:\n"
+                    + "<code>2026-12-11</code>\n<code>2026-12-11; 14:30</code>", cancelKeyboard());
         }
     }
 
@@ -231,9 +433,10 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
         return "<b>ℹ️ Як користуватися ботом</b>\n\n"
                 + "Натисніть <b>Сьогодні</b> або <b>Тиждень</b>, щоб побачити розклад.\n\n"
                 + "Для нової справи натисніть <b>Додати справу</b>, оберіть категорію і надішліть:\n"
-                + "<code>Назва; 10:30; 60</code>\n\n"
-                + "<b>10:30</b> - час початку\n<b>60</b> - тривалість у хвилинах\n\n"
+                + "<code>Назва; 10:30; 60; Примітка</code>\n\n"
+                + "Примітка - необов'язкова.\n\n"
                 + "У розділі <b>Категорії</b> можна додати власну категорію.\n\n"
+                + "Через кнопки можна змінювати, видаляти й шукати справи за датою та часом.\n\n"
                 + "Бот не дозволить додати дві справи на один час.";
     }
 
@@ -261,11 +464,16 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
         InlineKeyboardButton today = button("📅 Сьогодні", "today");
         InlineKeyboardButton week = button("🗓 Тиждень", "week");
         InlineKeyboardButton add = button("➕ Додати справу", "add");
+        InlineKeyboardButton edit = button("✏️ Змінити справу", "edit");
+        InlineKeyboardButton delete = button("🗑 Видалити справу", "delete");
+        InlineKeyboardButton search = button("🔍 Пошук", "search");
         InlineKeyboardButton categories = button("🏷 Категорії", "categories");
         InlineKeyboardButton help = button("ℹ️ Допомога", "help");
         return InlineKeyboardMarkup.builder()
                 .keyboardRow(new InlineKeyboardRow(today, week))
                 .keyboardRow(new InlineKeyboardRow(add))
+                .keyboardRow(new InlineKeyboardRow(edit, delete))
+                .keyboardRow(new InlineKeyboardRow(search))
                 .keyboardRow(new InlineKeyboardRow(categories, help))
                 .build();
     }
@@ -286,9 +494,53 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
                 .build();
     }
 
+
+    private InlineKeyboardMarkup deleteKeyboard(List<ScheduleItem> items) {
+        List<InlineKeyboardRow> rows = new ArrayList<>();
+        for (ScheduleItem item : items) {
+            rows.add(new InlineKeyboardRow(button("🗑 " + shortDeleteName(item), "delete:" + item.getId())));
+        }
+        rows.add(new InlineKeyboardRow(button("◀️ Меню", "menu")));
+        return InlineKeyboardMarkup.builder().keyboard(rows).build();
+    }
+
+    private InlineKeyboardMarkup editKeyboard(List<ScheduleItem> items) {
+        List<InlineKeyboardRow> rows = new ArrayList<>();
+        for (ScheduleItem item : items) {
+            rows.add(new InlineKeyboardRow(button("✏️ " + shortDeleteName(item), "edit:" + item.getId())));
+        }
+        rows.add(new InlineKeyboardRow(button("◀️ Меню", "menu")));
+        return InlineKeyboardMarkup.builder().keyboard(rows).build();
+    }
+
+    private InlineKeyboardMarkup deleteConfirmKeyboard(long id) {
+        InlineKeyboardButton confirm = button("✅ Так, видалити", "confirmdelete:" + id);
+        InlineKeyboardButton cancel = button("❌ Скасувати", "cancel");
+        return InlineKeyboardMarkup.builder()
+                .keyboardRow(new InlineKeyboardRow(confirm, cancel))
+                .build();
+    }
+
     private InlineKeyboardMarkup cancelKeyboard() {
         InlineKeyboardButton cancel = button("❌ Скасувати", "cancel");
         return InlineKeyboardMarkup.builder().keyboardRow(new InlineKeyboardRow(cancel)).build();
+    }
+
+    private InlineKeyboardMarkup reminderKeyboard(boolean edit) {
+        InlineKeyboardButton cancel = button("❌ Скасувати", "cancel");
+        if (!edit) {
+            InlineKeyboardButton skip = button("🔕 Без нагадування", "skipreminder");
+            return InlineKeyboardMarkup.builder()
+                    .keyboardRow(new InlineKeyboardRow(skip))
+                    .keyboardRow(new InlineKeyboardRow(cancel))
+                    .build();
+        }
+        InlineKeyboardButton off = button("🔕 Прибрати", "reminderoff");
+        InlineKeyboardButton keep = button("↩️ Не змінювати", "reminderkeep");
+        return InlineKeyboardMarkup.builder()
+                .keyboardRow(new InlineKeyboardRow(off, keep))
+                .keyboardRow(new InlineKeyboardRow(cancel))
+                .build();
     }
 
     private InlineKeyboardMarkup categoryKeyboard() throws SQLException {
@@ -321,6 +573,69 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
 
     private InlineKeyboardButton button(String text, String data) {
         return InlineKeyboardButton.builder().text(text).callbackData(data).build();
+    }
+
+    private void clearBotState(long chatId) {
+        waitingForItem.remove(chatId);
+        waitingForEdit.remove(chatId);
+        waitingForCategory.remove(chatId);
+        waitingForSearch.remove(chatId);
+        waitingForReminder.remove(chatId);
+        reminderForEdit.remove(chatId);
+        categoryForItem.remove(chatId);
+        selectedCategories.remove(chatId);
+        selectedCustomCategories.remove(chatId);
+        selectedForDelete.remove(chatId);
+        selectedForEdit.remove(chatId);
+        drafts.remove(chatId);
+    }
+
+    public void scheduleTodayReminders() {
+        try {
+            for (ScheduleItem item : manager.getItemsForDate(LocalDate.now())) {
+                for (Long chatId : allowedChatIds) {
+                    scheduleReminder(chatId, item);
+                }
+            }
+        } catch (SQLException exception) {
+            System.out.println("Не вдалося запланувати нагадування.");
+        }
+    }
+
+    public void close() {
+        reminderExecutor.shutdownNow();
+    }
+
+    private void scheduleReminder(long chatId, ScheduleItem item) {
+        if (item.getReminderMinutes() < 1) {
+            return;
+        }
+        long delay = Duration.between(LocalDateTime.now(),
+                LocalDateTime.of(item.getDate(), item.getStartTime()).minusMinutes(item.getReminderMinutes())).toMillis();
+        if (delay <= 0) {
+            return;
+        }
+        String key = chatId + ":" + item.getId();
+        cancelReminder(chatId, item.getId());
+        ScheduledFuture<?> future = reminderExecutor.schedule(() -> sendReminder(chatId, item), delay, TimeUnit.MILLISECONDS);
+        scheduledReminders.put(key, future);
+    }
+
+    private void cancelReminder(long chatId, long itemId) {
+        ScheduledFuture<?> future = scheduledReminders.remove(chatId + ":" + itemId);
+        if (future != null) {
+            future.cancel(false);
+        }
+    }
+
+    private void sendReminder(long chatId, ScheduleItem item) {
+        try {
+            send(chatId, "<b>🔔 Нагадування</b>\n\n<b>" + item.getStartTime() + "</b> - "
+                    + escape(item.getTitle()) + "\n🏷 "
+                    + escape(categoryName(item.getCategory(), item.getCustomCategory())), resultKeyboard());
+        } catch (TelegramApiException exception) {
+            System.out.println("Не вдалося надіслати нагадування.");
+        }
     }
 
     private void showMenu(long chatId) throws TelegramApiException {
@@ -362,9 +677,20 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
     }
 
     private void selectCategory(long chatId, int messageId, Category category, String customCategory)
-            throws TelegramApiException {
+            throws TelegramApiException, SQLException {
         selectedCategories.put(chatId, category);
         selectedCustomCategories.put(chatId, customCategory);
+        if (selectedForEdit.containsKey(chatId)) {
+            ScheduleItem item = manager.getItemById(selectedForEdit.get(chatId));
+            if (item == null) {
+                selectedForEdit.remove(chatId);
+                editMessage(chatId, messageId, "<b>⚠️ Запис не знайдено.</b>", resultKeyboard());
+                return;
+            }
+            waitingForEdit.add(chatId);
+            editMessage(chatId, messageId, editItemHint(category, customCategory, item), cancelKeyboard());
+            return;
+        }
         waitingForItem.add(chatId);
         editMessage(chatId, messageId, addItemHint(category, customCategory), cancelKeyboard());
     }
@@ -374,8 +700,18 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
     }
 
     private String itemFormatHint() {
-        return "Надішліть справу одним повідомленням:\n<code>Назва; 10:30; 60</code>"
-                + "\n\n<b>10:30</b> - час початку\n<b>60</b> - тривалість у хвилинах";
+        return "Надішліть справу одним повідомленням:\n<code>Назва; 10:30; 60; Примітка</code>"
+                + "\n\n<b>10:30</b> - час початку\n<b>60</b> - тривалість у хвилинах\n"
+                + "<b>Примітка</b> - необов'язкове четверте поле";
+    }
+
+    private String editItemHint(Category category, String customCategory, ScheduleItem item) {
+        String note = item.getNote() == null ? "" : item.getNote();
+        return "<b>🏷 Категорія: " + escape(categoryName(category, customCategory)) + "</b>\n\n"
+                + "Надішліть нові дані одним повідомленням:\n"
+                + "<code>Назва; " + item.getStartTime() + "; " + item.getDurationMinutes() + "; Примітка</code>\n\n"
+                + "Поточна назва: <b>" + escape(item.getTitle()) + "</b>\n"
+                + "Поточна примітка: <i>" + escape(note.isBlank() ? "немає" : note) + "</i>";
     }
 
     private String categoryName(Category category, String customCategory) {
@@ -387,5 +723,38 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
 
     private String shortCustomName(String name) {
         return name.length() > 18 ? name.substring(0, 17) + "…" : name;
+    }
+
+    private String shortDeleteName(ScheduleItem item) {
+        String title = item.getTitle();
+        if (title.length() > 22) {
+            title = title.substring(0, 21) + "…";
+        }
+        return item.getStartTime() + " · " + title;
+    }
+
+    private static class DraftItem {
+        private final String title;
+        private final LocalTime time;
+        private final int duration;
+        private final Category category;
+        private final String customCategory;
+        private final String note;
+        private final int reminderMinutes;
+
+        private DraftItem(String title, LocalTime time, int duration, Category category, String customCategory, String note) {
+            this(title, time, duration, category, customCategory, note, 0);
+        }
+
+        private DraftItem(String title, LocalTime time, int duration, Category category, String customCategory,
+                          String note, int reminderMinutes) {
+            this.title = title;
+            this.time = time;
+            this.duration = duration;
+            this.category = category;
+            this.customCategory = customCategory;
+            this.note = note;
+            this.reminderMinutes = reminderMinutes;
+        }
     }
 }
