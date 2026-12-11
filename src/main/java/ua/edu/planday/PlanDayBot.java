@@ -5,6 +5,7 @@ import org.telegram.telegrambots.longpolling.util.LongPollingSingleThreadUpdateC
 import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
 import org.telegram.telegrambots.meta.api.methods.ParseMode;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
@@ -68,7 +69,11 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
             if (update.hasCallbackQuery()) {
                 handleButton(update);
             } else if (update.hasMessage() && update.getMessage().hasText()) {
-                handleMessage(update.getMessage().getChatId(), update.getMessage().getText());
+                Message message = update.getMessage();
+                handleMessage(message.getChatId(), message.getText());
+                if (!message.getText().equals("/start")) {
+                    deleteUserMessage(message);
+                }
             }
         } catch (TelegramApiException | SQLException exception) {
             System.out.println("Помилка Telegram: " + exception.getMessage());
@@ -688,6 +693,17 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
         SendMessage message = SendMessage.builder().chatId(chatId).text(text)
                 .parseMode(ParseMode.HTML).replyMarkup(keyboard).build();
         client.execute(message);
+    }
+
+    private void deleteUserMessage(Message message) {
+        try {
+            client.execute(DeleteMessage.builder()
+                    .chatId(message.getChatId())
+                    .messageId(message.getMessageId())
+                    .build());
+        } catch (TelegramApiException exception) {
+            System.out.println("Не вдалося видалити повідомлення.");
+        }
     }
 
     private String escape(String text) {
