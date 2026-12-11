@@ -1,6 +1,5 @@
 package ua.edu.planday;
 
-import javafx.animation.FadeTransition;
 import javafx.application.Application;
 import javafx.collections.FXCollections;
 import javafx.geometry.Insets;
@@ -19,7 +18,6 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.scene.shape.SVGPath;
 import javafx.stage.Stage;
-import javafx.util.Duration;
 
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -37,7 +35,6 @@ public class PlanDayApp extends Application {
     private ScheduleManager manager;
     private BotRunner botRunner;
     private CustomCategoryDao customCategoryDao;
-    private Scene scene;
     private BorderPane root;
     private ListView<ScheduleItem> itemsList;
     private TextField titleField;
@@ -72,8 +69,6 @@ public class PlanDayApp extends Application {
     private Button deleteButton;
     private LocalDate selectedDate = LocalDate.now();
     private ScheduleItem selectedItem;
-    private boolean ukrainian = true;
-    private boolean darkTheme;
 
     @Override
     public void start(Stage stage) {
@@ -86,9 +81,8 @@ public class PlanDayApp extends Application {
             botRunner = new BotRunner();
             botRunner.start(manager, customCategoryDao);
             buildInterface();
-            scene = new Scene(root, 1180, 720);
+            Scene scene = new Scene(root, 1180, 720);
             scene.getStylesheets().add(getClass().getResource("/styles/app.css").toExternalForm());
-            applyTheme();
             stage.setTitle("PlanDay");
             stage.setMinWidth(960);
             stage.setMinHeight(620);
@@ -146,35 +140,14 @@ public class PlanDayApp extends Application {
         VBox titles = new VBox(2);
         Label appName = new Label("PlanDay");
         appName.getStyleClass().add("app-name");
-        Label subtitle = new Label(text("Ваш особистий розклад", "Your personal schedule"));
+        Label subtitle = new Label("Ваш особистий розклад");
         subtitle.getStyleClass().add("subtitle");
         titles.getChildren().addAll(appName, subtitle);
 
         Region space = new Region();
         HBox.setHgrow(space, Priority.ALWAYS);
-        HBox languageSwitch = createLanguageSwitch();
-        Button themeButton = iconButton(darkTheme ? "sun" : "moon", this::toggleTheme);
-        themeButton.getStyleClass().add("top-button");
-        header.getChildren().addAll(logo, titles, space, languageSwitch, themeButton);
+        header.getChildren().addAll(logo, titles, space);
         return header;
-    }
-
-    private HBox createLanguageSwitch() {
-        HBox languageSwitch = new HBox(2);
-        languageSwitch.getStyleClass().add("language-switch");
-        Button ua = new Button("UA");
-        Button en = new Button("EN");
-        ua.getStyleClass().add("language-choice");
-        en.getStyleClass().add("language-choice");
-        if (ukrainian) {
-            ua.getStyleClass().add("active-language");
-        } else {
-            en.getStyleClass().add("active-language");
-        }
-        ua.setOnAction(event -> setLanguage(true));
-        en.setOnAction(event -> setLanguage(false));
-        languageSwitch.getChildren().addAll(ua, en);
-        return languageSwitch;
     }
 
     private VBox createContent() {
@@ -195,7 +168,7 @@ public class PlanDayApp extends Application {
         dayLabel = new Label();
         dayLabel.getStyleClass().add("selected-date");
         updateDateLabel();
-        Button today = new Button(text("Сьогодні", "Today"));
+        Button today = new Button("Сьогодні");
         today.getStyleClass().add("secondary-button");
         today.setOnAction(event -> {
             selectedDate = LocalDate.now();
@@ -221,7 +194,7 @@ public class PlanDayApp extends Application {
         VBox.setVgrow(listPanel, Priority.ALWAYS);
         HBox listHeader = new HBox();
         listHeader.setAlignment(Pos.CENTER_LEFT);
-        Label listTitle = new Label(text("Розклад на день", "Day schedule"));
+        Label listTitle = new Label("Розклад на день");
         listTitle.getStyleClass().add("panel-title");
         Region space = new Region();
         HBox.setHgrow(space, Priority.ALWAYS);
@@ -257,9 +230,9 @@ public class PlanDayApp extends Application {
         emptyIcon.setPrefSize(48, 48);
         emptyIcon.setMaxSize(48, 48);
         emptyIcon.getStyleClass().add("empty-icon");
-        Label title = new Label(text("Планів на цей день немає", "No plans for this day"));
+        Label title = new Label("Планів на цей день немає");
         title.getStyleClass().add("empty-title");
-        Label subtitle = new Label(text("Додайте першу справу справа", "Add your first item on the right"));
+        Label subtitle = new Label("Додайте першу справу справа");
         subtitle.getStyleClass().add("empty-subtitle");
         empty.getChildren().addAll(emptyIcon, title, subtitle);
         return empty;
@@ -269,20 +242,20 @@ public class PlanDayApp extends Application {
         VBox form = new VBox(11);
         form.setPrefWidth(355);
         form.getStyleClass().addAll("panel", "form-panel");
-        formTitle = new Label(text("Нова справа", "New item"));
+        formTitle = new Label("Нова справа");
         formTitle.getStyleClass().add("panel-title");
 
-        titleField = field(text("Назва справи", "Task title"));
-        timeField = field(text("Час, наприклад 10:30", "Time, for example 10:30"));
-        durationField = field(text("Тривалість у хвилинах", "Duration in minutes"));
+        titleField = field("Назва справи");
+        timeField = field("Час, наприклад 10:30");
+        durationField = field("Тривалість у хвилинах");
         durationField.setText("60");
         noteArea = new TextArea();
-        noteArea.setPromptText(text("Примітка (необов'язково)", "Note (optional)"));
+        noteArea.setPromptText("Примітка (необов'язково)");
         noteArea.setPrefRowCount(3);
         noteArea.getStyleClass().add("note-area");
 
-        customCategoryField = field(text("Наприклад, Університет", "For example, University"));
-        Button addCustomButton = new Button(text("Додати", "Add"));
+        customCategoryField = field("Наприклад, Університет");
+        Button addCustomButton = new Button("Додати");
         addCustomButton.getStyleClass().add("small-primary-button");
         addCustomButton.setOnAction(event -> addCustomCategory());
         customCategoryRow = new HBox(7, customCategoryField, addCustomButton);
@@ -293,7 +266,7 @@ public class PlanDayApp extends Application {
 
         HBox buttons = new HBox(10);
         buttons.setAlignment(Pos.CENTER_LEFT);
-        saveButton = textButton(text("Додати справу", "Add item"), "plus", this::saveItem);
+        saveButton = textButton("Додати справу", "plus", this::saveItem);
         saveButton.getStyleClass().add("primary-button");
         Button clearButton = textButton("", "reset", this::clearForm);
         clearButton.getStyleClass().add("secondary-button");
@@ -302,12 +275,12 @@ public class PlanDayApp extends Application {
         deleteButton.setDisable(true);
         buttons.getChildren().addAll(saveButton, clearButton, deleteButton);
 
-        form.getChildren().addAll(formTitle, fieldLabel(text("Назва", "Title")), titleField,
-                fieldLabel(text("Час початку", "Start time")), timeField,
-                fieldLabel(text("Тривалість", "Duration")), durationField,
-                fieldLabel(text("Категорія", "Category")), createCategoryPicker(),
+        form.getChildren().addAll(formTitle, fieldLabel("Назва"), titleField,
+                fieldLabel("Час початку"), timeField,
+                fieldLabel("Тривалість"), durationField,
+                fieldLabel("Категорія"), createCategoryPicker(),
                 customCategoryRow,
-                fieldLabel(text("Примітка", "Note")), noteArea, buttons);
+                fieldLabel("Примітка"), noteArea, buttons);
         return form;
     }
 
@@ -350,7 +323,7 @@ public class PlanDayApp extends Application {
         visibleFilterChoices.clear();
 
         List<FilterChoice> choices = new ArrayList<>();
-        choices.add(new FilterChoice(null, null, text("Всі", "All")));
+        choices.add(new FilterChoice(null, null, "Всі"));
         choices.add(new FilterChoice(Category.STUDY, null, categoryShortName(Category.STUDY)));
         choices.add(new FilterChoice(Category.WORK, null, categoryShortName(Category.WORK)));
         choices.add(new FilterChoice(Category.SPORT, null, categoryShortName(Category.SPORT)));
@@ -401,7 +374,7 @@ public class PlanDayApp extends Application {
         HBox bar = new HBox();
         bar.setPadding(new Insets(11, 28, 11, 28));
         bar.getStyleClass().add("status-bar");
-        statusLabel = new Label(text("Готово до роботи", "Ready"));
+        statusLabel = new Label("Готово до роботи");
         statusLabel.getStyleClass().add("status-label");
         bar.getChildren().add(statusLabel);
         return bar;
@@ -419,12 +392,12 @@ public class PlanDayApp extends Application {
                         .toList();
             }
             itemsList.setItems(FXCollections.observableArrayList(items));
-            countLabel.setText(items.size() + " " + text("записів", "items"));
+            countLabel.setText(items.size() + " записів");
             int minutes = items.stream().mapToInt(ScheduleItem::getDurationMinutes).sum();
             summaryLabel.setText(summaryText(items.size(), minutes));
-            setStatus(text("Розклад оновлено", "Schedule updated"), false);
+            setStatus("Розклад оновлено", false);
         } catch (SQLException exception) {
-            setStatus(text("Помилка читання бази даних", "Database read error"), true);
+            setStatus("Помилка читання бази даних", true);
         }
     }
 
@@ -435,22 +408,22 @@ public class PlanDayApp extends Application {
             if (selectedItem == null) {
                 manager.addItem(titleField.getText(), selectedDate, time, duration, selectedCategory,
                         selectedCustomCategory, noteArea.getText());
-                setStatus(text("Справу додано", "Item added"), false);
+                setStatus("Справу додано", false);
             } else {
                 manager.updateItem(selectedItem.getId(), titleField.getText(), selectedDate, time, duration,
                         selectedCategory, selectedCustomCategory, noteArea.getText());
-                setStatus(text("Справу змінено", "Item updated"), false);
+                setStatus("Справу змінено", false);
             }
             clearForm();
             refreshItems();
         } catch (DateTimeParseException exception) {
-            setStatus(text("Введіть час у форматі 10:30", "Enter time in format 10:30"), true);
+            setStatus("Введіть час у форматі 10:30", true);
         } catch (NumberFormatException exception) {
-            setStatus(text("Тривалість має бути числом", "Duration must be a number"), true);
+            setStatus("Тривалість має бути числом", true);
         } catch (IllegalArgumentException exception) {
             setStatus(exception.getMessage(), true);
         } catch (SQLException exception) {
-            setStatus(text("Не вдалося зберегти запис", "Could not save item"), true);
+            setStatus("Не вдалося зберегти запис", true);
         }
     }
 
@@ -460,11 +433,11 @@ public class PlanDayApp extends Application {
         }
         try {
             manager.deleteItem(selectedItem.getId());
-            setStatus(text("Справу видалено", "Item deleted"), false);
+            setStatus("Справу видалено", false);
             clearForm();
             refreshItems();
         } catch (SQLException exception) {
-            setStatus(text("Не вдалося видалити запис", "Could not delete item"), true);
+            setStatus("Не вдалося видалити запис", true);
         }
     }
 
@@ -477,8 +450,8 @@ public class PlanDayApp extends Application {
         selectedCustomCategory = item.getCustomCategory();
         renderCategoryButtons();
         noteArea.setText(item.getNote() == null ? "" : item.getNote());
-        formTitle.setText(text("Редагування справи", "Edit item"));
-        saveButton.setText(text("Зберегти зміни", "Save changes"));
+        formTitle.setText("Редагування справи");
+        saveButton.setText("Зберегти зміни");
         deleteButton.setDisable(false);
     }
 
@@ -494,8 +467,8 @@ public class PlanDayApp extends Application {
         selectedCustomCategory = null;
         renderCategoryButtons();
         noteArea.clear();
-        formTitle.setText(text("Нова справа", "New item"));
-        saveButton.setText(text("Додати справу", "Add item"));
+        formTitle.setText("Нова справа");
+        saveButton.setText("Додати справу");
         deleteButton.setDisable(true);
     }
 
@@ -511,34 +484,6 @@ public class PlanDayApp extends Application {
         refreshItems();
     }
 
-    private void setLanguage(boolean value) {
-        if (ukrainian == value) {
-            return;
-        }
-        ukrainian = value;
-        buildInterface();
-        scene.setRoot(root);
-        applyTheme();
-        FadeTransition fade = new FadeTransition(Duration.millis(160), root);
-        fade.setFromValue(0.86);
-        fade.setToValue(1);
-        fade.play();
-    }
-
-    private void toggleTheme() {
-        darkTheme = !darkTheme;
-        applyTheme();
-    }
-
-    private void applyTheme() {
-        if (root != null) {
-            root.getStyleClass().remove("dark");
-            if (darkTheme) {
-                root.getStyleClass().add("dark");
-            }
-        }
-    }
-
     private void updateDateLabel() {
         if (dayLabel != null) {
             dayLabel.setText(dayName(selectedDate.getDayOfWeek()) + ", " + selectedDate.format(dateFormat));
@@ -547,13 +492,13 @@ public class PlanDayApp extends Application {
 
     private String dayName(DayOfWeek day) {
         return switch (day) {
-            case MONDAY -> text("Понеділок", "Monday");
-            case TUESDAY -> text("Вівторок", "Tuesday");
-            case WEDNESDAY -> text("Середа", "Wednesday");
-            case THURSDAY -> text("Четвер", "Thursday");
-            case FRIDAY -> text("П'ятниця", "Friday");
-            case SATURDAY -> text("Субота", "Saturday");
-            case SUNDAY -> text("Неділя", "Sunday");
+            case MONDAY -> "Понеділок";
+            case TUESDAY -> "Вівторок";
+            case WEDNESDAY -> "Середа";
+            case THURSDAY -> "Четвер";
+            case FRIDAY -> "П'ятниця";
+            case SATURDAY -> "Субота";
+            case SUNDAY -> "Неділя";
         };
     }
 
@@ -562,23 +507,23 @@ public class PlanDayApp extends Application {
             return customCategory;
         }
         return switch (category) {
-            case STUDY -> text("Навчання", "Study");
-            case WORK -> text("Робота", "Work");
-            case SPORT -> text("Спорт", "Sport");
-            case REST -> text("Відпочинок", "Rest");
-            case OTHER -> text("Інше", "Other");
-            case CUSTOM -> text("Власна", "Custom");
+            case STUDY -> "Навчання";
+            case WORK -> "Робота";
+            case SPORT -> "Спорт";
+            case REST -> "Відпочинок";
+            case OTHER -> "Інше";
+            case CUSTOM -> "Власна";
         };
     }
 
     private String categoryShortName(Category category) {
         return switch (category) {
-            case STUDY -> text("Навч.", "Study");
-            case WORK -> text("Робота", "Work");
-            case SPORT -> text("Спорт", "Sport");
-            case REST -> text("Відп.", "Rest");
-            case OTHER -> text("Інше", "Other");
-            case CUSTOM -> text("Власна", "Custom");
+            case STUDY -> "Навч.";
+            case WORK -> "Робота";
+            case SPORT -> "Спорт";
+            case REST -> "Відп.";
+            case OTHER -> "Інше";
+            case CUSTOM -> "Власна";
         };
     }
 
@@ -667,16 +612,16 @@ public class PlanDayApp extends Application {
     private void addCustomCategory() {
         String name = customCategoryField.getText().trim();
         if (name.isBlank()) {
-            setStatus(text("Введіть назву категорії", "Enter category name"), true);
+            setStatus("Введіть назву категорії", true);
             return;
         }
         if (name.length() > 50) {
-            setStatus(text("Назва до 50 символів", "Name must have up to 50 characters"), true);
+            setStatus("Назва до 50 символів", true);
             return;
         }
         try {
             if (!customCategoryDao.add(name)) {
-                setStatus(text("Така категорія вже є", "This category already exists"), true);
+                setStatus("Така категорія вже є", true);
                 return;
             }
             loadCustomCategories();
@@ -689,9 +634,9 @@ public class PlanDayApp extends Application {
             customCategoryRow.setManaged(false);
             renderCategoryButtons();
             renderFilterButtons();
-            setStatus(text("Категорію додано", "Category added"), false);
+            setStatus("Категорію додано", false);
         } catch (SQLException exception) {
-            setStatus(text("Не вдалося зберегти категорію", "Could not save category"), true);
+            setStatus("Не вдалося зберегти категорію", true);
         }
     }
 
@@ -763,13 +708,9 @@ public class PlanDayApp extends Application {
     private String summaryText(int count, int minutes) {
         int hours = minutes / 60;
         int rest = minutes % 60;
-        String time = rest == 0 ? hours + text(" год", " h")
-                : hours + text(" год ", " h ") + rest + text(" хв", " min");
-        return count + " " + text("справ", "tasks") + "  •  " + time;
-    }
-
-    private String text(String ua, String en) {
-        return ukrainian ? ua : en;
+        String time = rest == 0 ? hours + " год"
+                : hours + " год " + rest + " хв";
+        return count + " справ  •  " + time;
     }
 
     private TextField field(String hint) {
@@ -809,9 +750,6 @@ public class PlanDayApp extends Application {
             case "reset" -> "M12 4a8 8 0 1 1-7.6 10.5l1.9-.6A6 6 0 1 0 12 6V2l4 3-4 3V4z";
             case "chevron-left" -> "M15 5 8 12l7 7-1.5 1.5L5 12l8.5-8.5z";
             case "chevron-right" -> "M9 5 16 12l-7 7 1.5 1.5L19 12l-8.5-8.5z";
-            case "moon" -> "M14.5 3.5A8.5 8.5 0 1 0 20.5 15a7 7 0 1 1-6-11.5z";
-            case "sun" -> "M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm-1-5h2v3h-2V2zm0 17h2v3h-2v-3zM2 11h3v2H2v-2zm17 0h3v2h-3v-2zM4.2 5.6l1.4-1.4 2.1 2.1-1.4 1.4-2.1-2.1zm12 12 1.4-1.4 2.1 2.1-1.4 1.4-2.1-2.1zm1.4-13.4L19 5.6l-2.1 2.1-1.4-1.4 2.1-2.1zm-12 12L7 17.6l-2.1 2.1-1.4-1.4 2.1-2.1z";
-            case "language" -> "M3 5h10v2H9.5c-.3 1.6-1 3.1-2 4.4.9.7 1.9 1.3 3 1.8l-.8 1.8c-1.2-.5-2.3-1.2-3.3-2.1-1 .9-2.2 1.6-3.4 2.1L2.2 13c1.1-.5 2.1-1.1 3-1.8C4.4 10.1 3.8 8.6 3.5 7H3V5zm13 0h2l4 14h-2.1l-.8-3h-4.3l-.8 3h-2.1L16 5zm-.7 9h3.3L17 8.2 15.3 14z";
             default -> "M3 3h18v18H3z";
         });
         path.getStyleClass().add("svg-icon");
