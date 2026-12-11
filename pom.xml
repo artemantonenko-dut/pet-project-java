@@ -12,7 +12,6 @@
         <maven.compiler.release>21</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <junit.version>5.12.1</junit.version>
-        <javafx.version>21.0.12</javafx.version>
         <telegrambots.version>10.4.0</telegrambots.version>
     </properties>
 
@@ -27,11 +26,6 @@
             <artifactId>junit-jupiter</artifactId>
             <version>${junit.version}</version>
             <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.openjfx</groupId>
-            <artifactId>javafx-controls</artifactId>
-            <version>${javafx.version}</version>
         </dependency>
         <dependency>
             <groupId>org.telegram</groupId>
@@ -53,14 +47,6 @@
                 <version>3.13.0</version>
                 <configuration>
                     <release>21</release>
-                </configuration>
-            </plugin>
-            <plugin>
-                <groupId>org.openjfx</groupId>
-                <artifactId>javafx-maven-plugin</artifactId>
-                <version>0.0.8</version>
-                <configuration>
-                    <mainClass>ua.edu.planday.Main</mainClass>
                 </configuration>
             </plugin>
             <plugin>
