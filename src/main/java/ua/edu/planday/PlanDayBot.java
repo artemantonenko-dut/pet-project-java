@@ -32,6 +32,8 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
     private final CustomCategoryDao customCategoryDao;
     private final Set<Long> allowedChatIds;
     private final Set<Long> waitingForItem = new HashSet<>();
+    private final Set<Long> waitingForCategory = new HashSet<>();
+    private final Set<Long> categoryForItem = new HashSet<>();
     private final Map<Long, Category> selectedCategories = new HashMap<>();
     private final Map<Long, String> selectedCustomCategories = new HashMap<>();
     private final Map<Long, Integer> menuMessageIds = new HashMap<>();
@@ -74,11 +76,24 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
             editMessage(chatId, messageId, getItemsForWeek(), resultKeyboard());
         } else if (action.equals("add")) {
             waitingForItem.remove(chatId);
+            waitingForCategory.remove(chatId);
+            categoryForItem.remove(chatId);
             selectedCategories.remove(chatId);
             selectedCustomCategories.remove(chatId);
             editMessage(chatId, messageId, "<b>➕ Додати справу</b>\n\nСпочатку оберіть категорію:", categoryKeyboard());
         } else if (action.equals("categories")) {
-            editMessage(chatId, messageId, getCategories(), resultKeyboard());
+            editMessage(chatId, messageId, getCategories(), categoryListKeyboard());
+        } else if (action.equals("newcategory") || action.equals("newcategoryitem")) {
+            waitingForItem.remove(chatId);
+            selectedCategories.remove(chatId);
+            selectedCustomCategories.remove(chatId);
+            if (action.equals("newcategoryitem")) {
+                categoryForItem.add(chatId);
+            } else {
+                categoryForItem.remove(chatId);
+            }
+            waitingForCategory.add(chatId);
+            editMessage(chatId, messageId, "<b>➕ Нова категорія</b>\n\nНадішліть її назву одним повідомленням.\nНаприклад: <code>Університет</code>", cancelKeyboard());
         } else if (action.equals("help")) {
             editMessage(chatId, messageId, helpText(), resultKeyboard());
         } else if (action.startsWith("category:")) {
@@ -92,11 +107,15 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
             }
         } else if (action.equals("menu")) {
             waitingForItem.remove(chatId);
+            waitingForCategory.remove(chatId);
+            categoryForItem.remove(chatId);
             selectedCategories.remove(chatId);
             selectedCustomCategories.remove(chatId);
             showMenu(chatId);
         } else if (action.equals("cancel")) {
             waitingForItem.remove(chatId);
+            waitingForCategory.remove(chatId);
+            categoryForItem.remove(chatId);
             selectedCategories.remove(chatId);
             selectedCustomCategories.remove(chatId);
             editMessage(chatId, messageId, "<b>Скасовано.</b>\n\nОберіть наступну дію.", menuKeyboard());
@@ -110,6 +129,8 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
         }
         if (text.equals("/start")) {
             waitingForItem.remove(chatId);
+            waitingForCategory.remove(chatId);
+            categoryForItem.remove(chatId);
             selectedCategories.remove(chatId);
             selectedCustomCategories.remove(chatId);
             showMenu(chatId);
@@ -117,6 +138,10 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
         }
         if (text.equals("/help")) {
             updateLastMessage(chatId, helpText(), resultKeyboard());
+            return;
+        }
+        if (waitingForCategory.contains(chatId)) {
+            addCustomCategory(chatId, text);
             return;
         }
         if (waitingForItem.contains(chatId)) {
@@ -149,6 +174,28 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
         } catch (SQLException | IllegalArgumentException exception) {
             updateLastMessage(chatId, "<b>⚠️ Не вдалося додати справу.</b>\n\nПеревірте час, тривалість і перетини.", cancelKeyboard());
         }
+    }
+
+    private void addCustomCategory(long chatId, String text) throws TelegramApiException, SQLException {
+        String name = text.trim();
+        if (name.isBlank()) {
+            updateLastMessage(chatId, "<b>⚠️ Введіть назву категорії.</b>", cancelKeyboard());
+            return;
+        }
+        if (name.length() > 50) {
+            updateLastMessage(chatId, "<b>⚠️ Назва має містити до 50 символів.</b>", cancelKeyboard());
+            return;
+        }
+        if (!customCategoryDao.add(name)) {
+            updateLastMessage(chatId, "<b>⚠️ Така категорія вже існує.</b>\n\nВведіть іншу назву або скасуйте дію.", cancelKeyboard());
+            return;
+        }
+        waitingForCategory.remove(chatId);
+        if (categoryForItem.remove(chatId)) {
+            selectCategory(chatId, menuMessageIds.get(chatId), Category.CUSTOM, name);
+            return;
+        }
+        updateLastMessage(chatId, "<b>✅ Категорію додано</b>\n\n🏷 " + escape(name), categoryListKeyboard());
     }
 
     private String getItemsForDay(LocalDate date) {
@@ -186,6 +233,7 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
                 + "Для нової справи натисніть <b>Додати справу</b>, оберіть категорію і надішліть:\n"
                 + "<code>Назва; 10:30; 60</code>\n\n"
                 + "<b>10:30</b> - час початку\n<b>60</b> - тривалість у хвилинах\n\n"
+                + "У розділі <b>Категорії</b> можна додати власну категорію.\n\n"
                 + "Бот не дозволить додати дві справи на один час.";
     }
 
@@ -229,6 +277,15 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
                 .build();
     }
 
+    private InlineKeyboardMarkup categoryListKeyboard() {
+        InlineKeyboardButton add = button("➕ Нова категорія", "newcategory");
+        InlineKeyboardButton menu = button("◀️ Меню", "menu");
+        return InlineKeyboardMarkup.builder()
+                .keyboardRow(new InlineKeyboardRow(add))
+                .keyboardRow(new InlineKeyboardRow(menu))
+                .build();
+    }
+
     private InlineKeyboardMarkup cancelKeyboard() {
         InlineKeyboardButton cancel = button("❌ Скасувати", "cancel");
         return InlineKeyboardMarkup.builder().keyboardRow(new InlineKeyboardRow(cancel)).build();
@@ -240,11 +297,13 @@ public class PlanDayBot implements LongPollingSingleThreadUpdateConsumer {
         InlineKeyboardButton sport = button("Спорт", "category:SPORT");
         InlineKeyboardButton rest = button("Відпочинок", "category:REST");
         InlineKeyboardButton other = button("Інше", "category:OTHER");
+        InlineKeyboardButton newCategory = button("➕ Нова категорія", "newcategoryitem");
         InlineKeyboardButton cancel = button("❌ Скасувати", "cancel");
         List<InlineKeyboardRow> rows = new ArrayList<>();
         rows.add(new InlineKeyboardRow(study, work));
         rows.add(new InlineKeyboardRow(sport, rest));
-        rows.add(new InlineKeyboardRow(other, cancel));
+        rows.add(new InlineKeyboardRow(other, newCategory));
+        rows.add(new InlineKeyboardRow(cancel));
         List<String> customCategories = customCategoryDao.findAll();
         for (int index = 0; index < customCategories.size(); index += 2) {
             InlineKeyboardButton first = button(shortCustomName(customCategories.get(index)), "custom:" + index);
